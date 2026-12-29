@@ -3,6 +3,8 @@
 
 #include "browserssosession.h"
 
+#include <QTcpSocket>
+#include <QUuid>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -265,25 +267,7 @@ void TemporaryBrowserSsoSession::start(const QUrl &url, const QUrl &server, cons
         emit failed(QStringLiteral("无法创建临时浏览器配置目录。"));
         return;
     }
-    // Keep login data out of the command line and startup document. Enable
-    // the callback handler before navigating to the real login URL.
-    QFile page(profile->filePath("connect.html"));
-    const QByteArray content = QByteArrayLiteral(
-        "<!doctype html><html lang='zh-CN'><meta charset='utf-8'>"
-        "<meta name='referrer' content='no-referrer'><meta name='color-scheme' content='light dark'>"
-        "<title>EZ4Connectpro</title><style>body{max-width:32rem;margin:18vh auto;padding:0 24px;"
-        "font:16px/1.6 system-ui,sans-serif}h1{font-size:22px}</style>"
-        "<h1>EZ4Connectpro 正在准备页面</h1><p>页面会自动打开。若一直停在这里，请回到 EZ4Connectpro 重新打开或切换浏览器。</p>"
-        "<script>location.replace('#ready')</script></html>");
-    if (!page.open(QIODevice::WriteOnly | QIODevice::NewOnly) || page.write(content) != content.size() || !page.flush())
-    {
-        page.close();
-        profile.reset();
-        emit failed(QStringLiteral("无法创建浏览器起始页，请检查临时目录的写入权限。"));
-        return;
-    }
-    page.close();
-    startPage = QUrl::fromLocalFile(page.fileName());
+    if (!prepareStartPage()) return;
 
     loginUrl = url;
     gateway = server.adjusted(QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment);
@@ -303,8 +287,57 @@ void TemporaryBrowserSsoSession::start(const QUrl &url, const QUrl &server, cons
     launchBrowser();
 }
 
+// Serve only a static readiness marker. A file in the disposable browser
+// profile can disappear before the browser reads its startup arguments.
+bool TemporaryBrowserSsoSession::prepareStartPage()
+{
+    startServer = std::make_unique<QTcpServer>(this);
+    startServer->setProxy(QNetworkProxy::NoProxy);
+    if (!startServer->listen(QHostAddress::LocalHost))
+    {
+        cancel();
+        emit failed(QStringLiteral("无法启动本机浏览器引导页，请重试或切换浏览器。"));
+        return false;
+    }
+    const QByteArray host = "127.0.0.1:" + QByteArray::number(startServer->serverPort());
+    const QByteArray path = "/start/" + QUuid::createUuid().toByteArray(QUuid::Id128);
+    startPage = QUrl::fromEncoded("http://" + host + path);
+    const QByteArray content = QByteArrayLiteral(
+        "<!doctype html><html lang='zh-CN'><meta charset='utf-8'>"
+        "<meta name='referrer' content='no-referrer'><meta name='color-scheme' content='light dark'>"
+        "<title>EZ4Connectpro</title><style>body{max-width:32rem;margin:18vh auto;padding:0 24px;"
+        "font:16px/1.6 system-ui,sans-serif}h1{font-size:22px}</style>"
+        "<h1>EZ4Connectpro 正在准备页面</h1><p>页面会自动打开。若一直停在这里，请回到 EZ4Connectpro 重新打开或切换浏览器。</p>"
+        "<script>location.replace('#ready')</script></html>");
+    connect(startServer.get(), &QTcpServer::newConnection, this, [this, host, path, content]()
+    {
+        while (auto *client = startServer->nextPendingConnection())
+        {
+            client->setReadBufferSize(16384);
+            connect(client, &QTcpSocket::disconnected, client, &QObject::deleteLater);
+            QTimer::singleShot(5000, client, &QTcpSocket::abort);
+            connect(client, &QTcpSocket::readyRead, client, [client, host, path, content]()
+            {
+                const auto request = client->peek(16384);
+                const auto end = request.indexOf("\r\n\r\n");
+                if (end < 0 && request.size() < 16384) return;
+                const bool ok = end > 0 && request.startsWith("GET " + path + " HTTP/1.1\r\n")
+                    && request.left(end + 2).toLower().contains("\r\nhost: " + host + "\r\n");
+                client->readAll();
+                client->write(ok ? "HTTP/1.1 200 OK\r\n" : "HTTP/1.1 404 Not Found\r\n");
+                client->write("Connection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"
+                              "X-Frame-Options: DENY\r\nContent-Type: text/html; charset=utf-8\r\n\r\n");
+                if (ok) client->write(content);
+                client->disconnectFromHost();
+            });
+        }
+    });
+    return true;
+}
+
 void TemporaryBrowserSsoSession::launchBrowser()
 {
+    if (!profile || !startServer) return; // Cancelled by the interaction dialog.
     pageAttempts = 0;
     QFile::remove(profile->filePath("DevToolsActivePort"));
     QStringList args;
@@ -318,7 +351,7 @@ void TemporaryBrowserSsoSession::launchBrowser()
         if (!preferences.open(QIODevice::WriteOnly)
             || preferences.write(prefs) != prefs.size())
         {
-            profile.reset();
+            cancel();
             emit failed(QStringLiteral("无法初始化临时浏览器配置。"));
             return;
         }
@@ -332,7 +365,9 @@ void TemporaryBrowserSsoSession::launchBrowser()
         poll.start();
     }
     active = true;
-    timeout.start(12000);
+    // Allow cold parallel profile creation on busy PCs. Readiness still
+    // advances immediately, and background recovery has its own short timer.
+    timeout.start(22000);
     if (silent) silentTimeout.start();
     process.start(browserProgram, args);
 }
@@ -362,6 +397,7 @@ void TemporaryBrowserSsoSession::showInteractiveBrowser()
         return;
     }
     silent = false;
+    if (!prepareStartPage()) return;
     emit interactionRequired();
     launchBrowser();
 }
@@ -468,6 +504,7 @@ void TemporaryBrowserSsoSession::createPage()
 
 void TemporaryBrowserSsoSession::attachPage(const QString &target)
 {
+    startServer.reset();
     if (target.isEmpty()) { fail(protocolError); return; }
     if (!gecko) { attachChromiumPage(target); return; }
     contextId = target;
@@ -577,6 +614,7 @@ void TemporaryBrowserSsoSession::showLoginPage()
 void TemporaryBrowserSsoSession::loginDocumentLoaded(const QUrl &url)
 {
     if (!navigating || pageReady || callbackDelivered || !callback.isEmpty() || !isHttpUrl(url)) return;
+    if (url.adjusted(QUrl::RemoveFragment) == startPage) return;
     pageReady = true;
     loadNotice.stop();
     if (!silent)
@@ -813,6 +851,7 @@ void TemporaryBrowserSsoSession::openResources(const QString &clientDataFile)
 void TemporaryBrowserSsoSession::stopBrowser()
 {
     active = false;
+    startServer.reset();
     timeout.stop();
     silentTimeout.stop();
     saveTimeout.stop();

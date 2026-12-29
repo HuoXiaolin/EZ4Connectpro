@@ -62,12 +62,24 @@ int runWelcomeFixture(QCoreApplication &app, const QString &program)
     {
         const auto dirs = QDir(root.path()).entryList({"EZ4Connectpro-login-*"}, QDir::Dirs | QDir::NoDotAndDotDot);
         if (dirs.size() != 1) qFatal("Unexpected temporary profile");
-        QFile marker(root.filePath(dirs.first() + "/connect.html"));
-        if (!marker.open(QIODevice::ReadWrite)) qFatal("Missing temporary startup document");
-        const auto page = marker.readAll();
-        if (page.isEmpty() || page.contains(origin) || page.contains("login-fixture") || !marker.resize(0) || !marker.seek(0))
-            qFatal("Unexpected login data in startup document");
-        marker.write("<script>location.replace('" + origin + "/welcome')</script>");
+        if (QFile::exists(root.filePath(dirs.first() + "/connect.html"))) qFatal("File startup dependency");
+        auto *start = browser.findChild<QTcpServer *>();
+        if (!start || start->serverAddress() != QHostAddress::LocalHost) qFatal("Expected loopback startup");
+        QObject::disconnect(start, &QTcpServer::newConnection, &browser, nullptr);
+        QObject::connect(start, &QTcpServer::newConnection, start, [start, origin]()
+        {
+            while (auto *client = start->nextPendingConnection())
+            {
+                QObject::connect(client, &QTcpSocket::readyRead, client, [client, origin]()
+                {
+                    const auto request = client->readAll();
+                    if (!request.startsWith("GET /start/") || request.contains("login-fixture"))
+                        qFatal("Unexpected startup request");
+                    client->write("HTTP/1.1 302 Found\r\nConnection: close\r\nLocation: " + origin + "/welcome\r\n\r\n");
+                    client->disconnectFromHost();
+                });
+            }
+        });
     });
     QObject::connect(&browser, &TemporaryBrowserSsoSession::openingLoginPage, &app, [&]() { ++opening; });
     QObject::connect(&browser, &TemporaryBrowserSsoSession::loginPageReady, &app, [&]() { ++ready; });
@@ -702,6 +714,8 @@ int runBrowserFixture(QCoreApplication &app, const QString &urlFile, const QStri
         }
         else if (++verified == 2)
         {
+            if (temporary && (temporaryFirst.findChild<QTcpServer *>() || temporarySecond.findChild<QTcpServer *>()))
+                qFatal("Startup listener survived navigation");
             qInfo() << "Both original callbacks received. Gateway reached:" << gatewayHit << "Existing cookies:" << cookiesSeen;
             app.exit(!gatewayHit && cookiesSeen == (temporary ? 0 : 2) ? 0 : 1);
         }

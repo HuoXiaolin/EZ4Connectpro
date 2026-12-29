@@ -1,11 +1,41 @@
 {
-  "version": "2.1.2",
+  "version": "2.1.3",
   "date": "2026-12-29",
   "platform": "Windows x64",
+  "fileless_startup": {
+    "change": "Static loopback startup page instead of a temporary connect.html. Listener ends at tab selection or cancel. Browser startup deadline raised to 22 seconds.",
+    "scope": "Independent Windows desktop and simulated gateways only. The reporting PC and live gateway were not available.",
+    "earlier_runs": "Two Zen parallel cold starts timed out under concurrent build load at the old 12 second deadline. A later rerun succeeded.",
+    "final_chrome": [
+      "temporary",
+      "welcome",
+      "expired",
+      "remember",
+      "portal-close",
+      "resources-close"
+    ],
+    "final_zen": [
+      "temporary",
+      "welcome",
+      "resources-close",
+      "temporary"
+    ],
+    "final_ctest": [
+      "startup_auto",
+      "startup_resources",
+      "startup_manual-portal",
+      "startup_manual-portal-temporary",
+      "startup_sso-retry",
+      "browserssosession"
+    ],
+    "passed": 16,
+    "failed": 0,
+    "seconds": 50.6
+  },
   "artifact": "EZ4Connectpro-windows-x64.exe",
-  "artifact_bytes": 28771840,
-  "sha256": "ff6a3629e0274fff0c5694141617a1fc1fe826f2f8f2b240516246bb5c136b37",
-  "runtime_payload_bytes": 59771509,
+  "artifact_bytes": 28775424,
+  "sha256": "fef6f6b0c1427c342cf79d7bc5a38898fecdd893de2a94f390dfb89edce8963e",
+  "runtime_payload_bytes": 59778156,
   "ctest": {
     "passed": 19,
     "failed": 0,
@@ -63,7 +93,7 @@
     ],
     "result": "All selected checks and repeats passed.",
     "release_seconds_including_delivery": 23.72,
-    "delivery_seconds": 1.30,
+    "delivery_seconds": 1.3,
     "packaged_smoke": {
       "seconds": 2.61,
       "scope": "Released single EXE in an isolated Windows desktop with a temporary profile. Close to tray, restore by tray, exit through tray menu and verify process ownership.",
@@ -185,12 +215,12 @@
     "task_manager_visual_grouping": "Not verified: Task Manager returned a blank surface and no UI Automation children on the isolated desktop; no foreground fallback was used"
   },
   "package": {
-    "file_version": "2.1.2",
-    "product_version": "2.1.2",
-    "numeric_windows_version": "2.1.2.0",
+    "file_version": "2.1.3",
+    "product_version": "2.1.3",
+    "numeric_windows_version": "2.1.3.0",
     "embedded_zip_crc": "passed",
     "payload_files": 28,
-    "core_sha256": "facc938662ad989efbe53d319b5a2ca073ef98a8cffc353c3971a526f50c1f0f",
+    "core_sha256": "736fbc9c166aee67d8dbd0b930cbdc3799fa18ee6cb3cecf3d4b70c56b8193cd",
     "wintun_sha256": "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce"
   },
   "desktop": "Independent WinSta0 desktop; input desktop unchanged",
@@ -458,7 +488,7 @@
     "conclusion": "Local listener startup lines alone do not show a Codex connection failure. Matching routes/DNS/proxy can change paths. Existing settings were not changed; Codex upstream route was not identified.",
     "validation_stage": "Read-only snapshot before initial 2.1.0 delivery; not refreshed in this repair."
   },
-  "build_revision": "2026-12-29-windows-v2.1.2",
+  "build_revision": "2026-12-29-windows-v2.1.3",
   "historical_action_layout": {
     "passed": 3,
     "failed": 0,

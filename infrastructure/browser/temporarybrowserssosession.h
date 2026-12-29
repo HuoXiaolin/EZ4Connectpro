@@ -7,6 +7,7 @@
 #include <QProcess>
 #include <QSet>
 #include <QTemporaryDir>
+#include <QTcpServer>
 #include <QTimer>
 #include <QUrl>
 #include <QWebSocket>
@@ -60,6 +61,7 @@ private:
     void loginDocumentLoaded(const QUrl &url);
     void restoreCookiesAndNavigate();
     void launchBrowser();
+    bool prepareStartPage();
     void stopBrowser();
     void showInteractiveBrowser();
     void saveCookiesAndComplete();
@@ -81,6 +83,7 @@ private:
     QTimer saveTimeout;
     QTimer loadNotice;
     QUrl startPage;
+    std::unique_ptr<QTcpServer> startServer;
     QUrl loginUrl;
     QUrl gateway;
     QByteArray browserOutput;
