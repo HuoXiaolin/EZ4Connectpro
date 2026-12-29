@@ -90,17 +90,26 @@ MainWindow::MainWindow(
     settings = profileService->settings();
 
     const bool supported = profileService->currentVpnProfile().isSupported();
-    const bool isFirstLaunch = supported && !settings->contains("Common/ConfigVersion");
+    const bool freshProfile = supported && !profileService->usesOverrideConfiguration()
+        && currentProfileId.isEmpty() && settings->allKeys().isEmpty();
     upgradeSettings(!startupLaunch && !silent);
+    if (freshProfile)
+    {
+        settings->setValue("ZJUConnect/ServerAddress", "");
+        settings->remove("ZJUConnect/LoginDomain");
+        settings->sync();
+    }
 
     ui->setupUi(this);
 #ifdef Q_OS_MACOS
     const QMargins centralMargins = ui->centralWidget->contentsMargins();
     ui->centralWidget->setContentsMargins(centralMargins.left(), 12, centralMargins.right(), centralMargins.bottom());
 #endif
-    ui->logPlainTextEdit->setFont(
-        QFontDatabase::systemFont(QFontDatabase::FixedFont)
-    );
+    QFont logFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+#ifdef Q_OS_WIN
+    logFont.setFamily("Consolas");
+#endif
+    ui->logPlainTextEdit->setFont(logFont);
     QStyleHints *styleHints = QGuiApplication::styleHints();
     applyColorScheme(styleHints->colorScheme());
     connect(styleHints, &QStyleHints::colorSchemeChanged,
@@ -149,11 +158,7 @@ MainWindow::MainWindow(
                     QDesktopServices::openUrl(QUrl(ApplicationConstants::LatestReleaseUrl));
                 }
             });
-    connect(applicationLogger, &ApplicationLogger::entryAdded, this,
-            [this](const QString &entry)
-            {
-                ui->logPlainTextEdit->appendPlainText(entry);
-            });
+    setupActivityLog();
     connect(systemProxySession, &SystemProxySession::busyChanged, this,
             &MainWindow::resetConnectionUi);
     connect(systemProxySession, &SystemProxySession::enabledChanged, this,
@@ -209,29 +214,11 @@ MainWindow::MainWindow(
                 PresentationHelpers::showAboutDialog(this);
             });
 
-    // 复制日志
-    connect(ui->copyLogPushButton, &QPushButton::clicked,
-            [&]()
-            {
-                auto logText = ui->logPlainTextEdit->toPlainText();
-                QApplication::clipboard()->setText(logText);
-            }
-    );
-
-    // 清空日志
-    connect(ui->clearLogPushButton, &QPushButton::clicked,
-            [&]()
-            {
-                ui->logPlainTextEdit->clear();
-            }
-    );
-
-    clearLog();
     if (requestedStartupProfiles)
     {
         QTimer::singleShot(0, this, [this, ids = startup.profileIds]() { startStartupProfiles(ids); });
     }
-    else if (explicitConnect && supported && !profileService->recoveredUnsupportedProfile())
+    else if (explicitConnect && !freshProfile && supported && !profileService->recoveredUnsupportedProfile())
     {
         QTimer::singleShot(0, ui->pushButton1, &QPushButton::click);
     }
@@ -248,14 +235,6 @@ MainWindow::MainWindow(
     if (!silent)
     {
         show();
-        if (isFirstLaunch && !startupLaunch)
-        {
-            QTimer::singleShot(
-                0,
-                this,
-                &MainWindow::promptFirstLaunchGuide
-            );
-        }
     }
 }
 
@@ -285,17 +264,6 @@ void MainWindow::changeEvent(QEvent *event)
     }
 }
 
-void MainWindow::clearLog()
-{
-    ui->logPlainTextEdit->clear();
-    ui->logPlainTextEdit->appendPlainText(
-        "欢迎使用 " + QApplication::applicationDisplayName() + "\n"
-        "当前版本：" + QApplication::applicationVersion() + "\n"
-        "系统版本：" + QSysInfo::prettyProductName() + "\n"
-        "当前配置：" + profileService->currentVpnProfile().name + "\n"
-        "配置路径：" + settings->fileName() + "\n");
-}
-
 void MainWindow::applyColorScheme(Qt::ColorScheme scheme)
 {
     const QString themePath = scheme == Qt::ColorScheme::Dark
@@ -310,6 +278,7 @@ void MainWindow::applyColorScheme(Qt::ColorScheme scheme)
     }
 
     setStyleSheet(styleSheet);
+    updateWorkspaceIcons();
 }
 
 void MainWindow::setupTrayIcon()
@@ -317,6 +286,13 @@ void MainWindow::setupTrayIcon()
     trayController = new TrayController(this);
     trayIcon = trayController->icon();
     connect(trayController, &TrayController::showWindowRequested, this, &MainWindow::restoreFromTray);
+    connect(trayController, &TrayController::openPortalRequested, this, [this](const QString &path, bool login)
+    {
+        auto *runtime = coordinator->connectionFor(path);
+        if (quitting || !runtime) return;
+        if (login && !runtime->auth->ssoStatus().isEmpty()) runtime->auth->showSsoLogin();
+        else if (!login && runtime->session->state() == ConnectionState::Running) runtime->auth->openResourcePage();
+    });
     connect(trayController, &TrayController::connectionRequested, this, [this](const QString &path, bool start)
     {
         if (quitting) return;
@@ -327,19 +303,7 @@ void MainWindow::setupTrayIcon()
             return;
         }
         if (runtime && runtime->session->isActive()) return;
-        for (const auto &profile : profileEntries)
-        {
-            if (profile.settingsPath == path)
-            {
-                const QString id = profile.id;
-                if (path == settings->fileName() || switchProfile(id)) startSelectedProfile();
-                return;
-            }
-        }
-    });
-    connect(trayController, &TrayController::showProfileRequested, this, [this](const QString &path)
-    {
-        if (quitting) return;
+        if (QApplication::activeModalWidget()) { restoreFromTray(); return; }
         for (const auto &profile : profileEntries)
         {
             if (profile.settingsPath == path)
@@ -347,6 +311,25 @@ void MainWindow::setupTrayIcon()
                 const QString id = profile.id;
                 if (path == settings->fileName() || switchProfile(id))
                 {
+                    resetFilters();
+                    startSelectedProfile();
+                }
+                return;
+            }
+        }
+    });
+    connect(trayController, &TrayController::showProfileRequested, this, [this](const QString &path)
+    {
+        if (quitting) return;
+        if (QApplication::activeModalWidget()) { restoreFromTray(); return; }
+        for (const auto &profile : profileEntries)
+        {
+            if (profile.settingsPath == path)
+            {
+                const QString id = profile.id;
+                if (path == settings->fileName() || switchProfile(id))
+                {
+                    resetFilters();
                     restoreFromTray();
                     updateTray();
                 }
@@ -355,10 +338,16 @@ void MainWindow::setupTrayIcon()
         }
     });
     connect(trayController, &TrayController::disconnectAllRequested, coordinator, &MainWindowCoordinator::stopConnections);
-    connect(trayController, &TrayController::newProfileRequested, this, [this]() { restoreFromTray(); createProfile(); });
-    connect(trayController, &TrayController::importRequested, this, [this]() { restoreFromTray(); importConfiguration(); });
-    connect(trayController, &TrayController::exportRequested, this, [this]() { restoreFromTray(); exportConfiguration(); });
-    connect(trayController, &TrayController::startupSettingsRequested, this, [this]() { restoreFromTray(); showStartupSettings(); });
+    const auto showTask = [this](auto task) {
+        return [this, task]() {
+            restoreFromTray();
+            if (!quitting && !QApplication::activeModalWidget()) (this->*task)();
+        };
+    };
+    connect(trayController, &TrayController::newProfileRequested, this, showTask(&MainWindow::createProfile));
+    connect(trayController, &TrayController::importRequested, this, showTask(&MainWindow::importConfiguration));
+    connect(trayController, &TrayController::exportRequested, this, showTask(&MainWindow::exportConfiguration));
+    connect(trayController, &TrayController::startupSettingsRequested, this, showTask(&MainWindow::showStartupSettings));
     connect(trayController, &TrayController::openLogRequested, ui->openLogPushButton, &QPushButton::click);
     connect(trayController, &TrayController::releaseProxyRequested, systemProxySession, &SystemProxySession::disable);
     connect(trayController, &TrayController::quitRequested, this, &MainWindow::gracefullyQuit);
@@ -376,6 +365,7 @@ void MainWindow::updateTray()
         {
             item.state = runtime->session->state();
             item.ready = runtime->session->isHttpProxyReady();
+            item.waitingForLogin = !runtime->auth->ssoStatus().isEmpty();
             item.ownsSystemProxy = systemProxySession->isOwnedBy(profile.settingsPath) && systemProxySession->isEnabled();
         }
         if (runtime && runtime->session->isActive())
@@ -433,7 +423,6 @@ void MainWindow::refreshProfiles()
 {
     profileEntries = profileService->vpnProfiles();
     refreshProfileList();
-    resetConnectionUi();
 }
 
 bool MainWindow::switchProfile(const QString &profileId)
@@ -467,7 +456,7 @@ bool MainWindow::switchProfile(const QString &profileId)
 
 void MainWindow::createProfile()
 {
-    VpnProfileDialog dialog(this);
+    VpnProfileDialog dialog(this, profileEntries);
     if (dialog.exec() != QDialog::Accepted)
     {
         return;
@@ -476,7 +465,7 @@ void MainWindow::createProfile()
     {
         settingWindow->close();
     }
-    if (!profileService->createAndSwitch(dialog.profile()))
+    if (!profileService->createAndSwitch(dialog.profile(), dialog.setup()))
     {
         QMessageBox::critical(this, "创建失败", "无法保存新配置。");
         return;
@@ -550,40 +539,6 @@ void MainWindow::openConfigurationGuide()
     qInfo().noquote() << "已通过配置引导更新当前配置";
 }
 
-void MainWindow::promptFirstLaunchGuide()
-{
-    promptConfigurationGuide(
-        "欢迎使用 EZ4Connectpro",
-        "检测到这是首次启动，是否现在配置 VPN 服务器？"
-    );
-}
-
-void MainWindow::promptConfigurationGuide(
-    const QString &windowTitle,
-    const QString &text
-)
-{
-    QMessageBox messageBox(this);
-    messageBox.setWindowTitle(windowTitle);
-    messageBox.setText(text);
-    messageBox.setInformativeText(
-        "配置引导将协助你选择协议、填写服务器地址、认证方式和登录凭据。"
-    );
-
-    QPushButton *startButton = messageBox.addButton(
-        "使用配置引导",
-        QMessageBox::AcceptRole
-    );
-    messageBox.addButton("稍后配置", QMessageBox::RejectRole);
-    messageBox.setDefaultButton(startButton);
-    messageBox.exec();
-
-    if (messageBox.clickedButton() == startButton)
-    {
-        openConfigurationGuide();
-    }
-}
-
 void MainWindow::renameCurrentProfile()
 {
     if (selectedConnectionIsActive())
@@ -598,12 +553,21 @@ void MainWindow::renameCurrentProfile()
     {
         return;
     }
+    for (const auto &profile : std::as_const(profileEntries))
+    {
+        if (profile.settingsPath != settingsPath && name.compare(profile.name, Qt::CaseInsensitive) == 0)
+        {
+            QMessageBox::warning(this, "重命名失败", "此名称已被使用，请换一个线路名称。");
+            return;
+        }
+    }
     if (name.size() > 60 || !profileService->renameDisplayName(name))
     {
         QMessageBox::warning(this, "重命名失败", "请输入 1 到 60 个字符的配置名称。");
         return;
     }
     refreshProfiles();
+    if (!ui->profileList->currentItem()) resetFilters();
 }
 
 void MainWindow::deleteCurrentProfile()
@@ -623,9 +587,10 @@ void MainWindow::deleteCurrentProfile()
     const QString removedProfileId = currentProfileId;
     const QString removedSettingsPath = settings->fileName();
     messageBox.setWindowTitle("删除配置");
+    messageBox.setTextFormat(Qt::PlainText);
     messageBox.setText("确认删除配置「" + profileService->currentVpnProfile().name + "」吗？");
-    messageBox.addButton(QMessageBox::Yes)->setText("是");
-    messageBox.addButton(QMessageBox::No)->setText("否");
+    messageBox.addButton(QMessageBox::Yes)->setText("删除此线路");
+    messageBox.addButton(QMessageBox::No)->setText("取消");
     messageBox.setDefaultButton(QMessageBox::No);
     if (messageBox.exec() != QMessageBox::Yes || settings->fileName() != removedSettingsPath || selectedConnectionIsActive())
     {
@@ -713,9 +678,9 @@ void MainWindow::upgradeSettings(bool interactive)
 void MainWindow::updateVersionInfo()
 {
     const VersionInfo &versionInfo = updateChecker->versionInfo();
-    ui->versionLabel->setText("版本 " + versionInfo.uiVersion);
+    ui->versionLabel->setText("深信服 VPN   /   " + versionInfo.uiVersion);
     ui->versionLabel->setToolTip("当前版本 " + versionInfo.uiVersion + "\n最新发布 " + versionInfo.uiLatest);
-    updateProfileSummary();
+    if (ui->profileList->currentItem()) updateProfileSummary();
 }
 
 void MainWindow::showNotification(const QString &title, const QString &content, QSystemTrayIcon::MessageIcon icon)

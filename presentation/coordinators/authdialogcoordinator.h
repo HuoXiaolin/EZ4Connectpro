@@ -36,12 +36,15 @@ public:
     void requestTotpCode();
     void requestRadiusCode(bool showSkipSecondaryAuthOption);
     void requestSsoLogin(const QString &loginUrl);
+    QString ssoStatus() const { return loginStatus; }
+    void showSsoLogin();
     void dismissSsoLogin();
     void setShowLoginBrowserImmediately(bool enabled) { showLoginBrowserImmediately = enabled; }
     void openResourcesInLoginBrowser();
     void openResourcePage();
 
 signals:
+    void ssoStatusChanged();
     void loginSubmitted(const QString &username, const QString &password, bool saveDetails);
     void phoneNumberSubmitted(
         const QString &countryCode,
@@ -62,6 +65,7 @@ private:
     QPointer<SudoWindow> sudoWindow;
     QPointer<GraphCaptchaWindow> graphCaptchaWindow;
     QPointer<QDialog> ssoLoginDialog;
+    QString loginStatus;
     enum class LoginBrowser { None, Temporary, System };
     LoginBrowser loginBrowser = LoginBrowser::None;
     bool showLoginBrowserImmediately = false;

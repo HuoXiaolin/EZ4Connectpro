@@ -6,6 +6,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -28,6 +29,7 @@ DeviceTrustDialog::DeviceTrustDialog(const VpnProfile &profile, QWidget *parent,
     auto titleFont = title->font(); titleFont.setPixelSize(20); titleFont.setBold(true); title->setFont(titleFont);
     layout->addWidget(title);
     auto *scope = new QLabel(profile.name + " · " + profile.server + ':' + QString::number(profile.port), this);
+    scope->setObjectName("deviceScope");
     scope->setTextFormat(Qt::PlainText); scope->setWordWrap(true);
     layout->addWidget(scope);
     auto *toolbar = new QHBoxLayout;
@@ -57,9 +59,9 @@ DeviceTrustDialog::DeviceTrustDialog(const VpnProfile &profile, QWidget *parent,
     table->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     table->horizontalHeaderItem(2)->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    table->setColumnWidth(1, 122); table->setColumnWidth(2, 172);
-    table->setColumnWidth(3, 120); table->setColumnWidth(4, 78);
-    table->setStyleSheet("QTableWidget::item { padding: 4px 6px; }");
+    table->setColumnWidth(1, 138); table->setColumnWidth(2, 174);
+    table->setColumnWidth(3, 135); table->setColumnWidth(4, 82);
+    table->horizontalHeader()->setMinimumSectionSize(80);
     table->setAccessibleName("已授信设备列表");
     layout->addWidget(table, 1);
     auto *selection = new QHBoxLayout;
@@ -147,6 +149,7 @@ void DeviceTrustDialog::refresh()
 void DeviceTrustDialog::display(const DeviceTrust::Snapshot &value)
 {
     const QString selectedId = identifier->text();
+    const int position = table->verticalScrollBar()->value();
     snapshot = value;
     validSnapshot = true;
     table->setRowCount(0);
@@ -169,6 +172,7 @@ void DeviceTrustDialog::display(const DeviceTrust::Snapshot &value)
     const QString quantity = snapshot.limit > 0 && snapshot.trustedCount >= 0
         ? QString("%1 / %2").arg(snapshot.trustedCount).arg(snapshot.limit) : QString::number(snapshot.devices.size());
     summary->setText(QString("已授信 %1 台 · 本机%2").arg(quantity, snapshot.selfTrusted ? "已授信" : "未授信"));
+    table->verticalScrollBar()->setValue(position);
     if (verifyChange)
     {
         bool removed = true;

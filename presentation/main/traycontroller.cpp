@@ -75,6 +75,7 @@ bool TrayConnection::isActive() const
 
 QString TrayConnection::statusText() const
 {
+    if (waitingForLogin && isPending(*this)) return "等待认证";
     switch (state)
     {
     case ConnectionState::Starting: return "连接中";
@@ -193,7 +194,7 @@ void TrayController::rebuildRows()
         menu->setToolTipsVisible(true);
         menu->menuAction()->setData(path);
         trayMenu->insertMenu(rowsEnd, menu);
-        Row row{menu, menu->addAction(QString{}), menu->addAction(QString{}), menu->addAction(QString{}), nullptr, nullptr};
+        Row row{menu, menu->addAction(QString{}), menu->addAction(QString{}), menu->addAction(QString{}), nullptr, nullptr, nullptr};
         row.details->setEnabled(false);
         row.endpoint->setEnabled(false);
         row.ports->setEnabled(false);
@@ -207,6 +208,14 @@ void TrayController::rebuildRows()
             }
         });
         row.operate->setObjectName("trayOperateConnection");
+        row.portal = menu->addAction("打开资源页", this, [this, path]()
+        {
+            const auto *item = connection(path);
+            if (item && !quitting && item->profile.protocolId == "atrust"
+                && (item->waitingForLogin || item->state == ConnectionState::Running))
+                emit openPortalRequested(path, item->waitingForLogin);
+        });
+        row.portal->setObjectName("trayPortal");
         row.show = menu->addAction("在工作台查看", this, [this, path]() { emit showProfileRequested(path); });
         row.show->setCheckable(true);
         rows.insert(path, row);
@@ -287,9 +296,13 @@ void TrayController::refresh()
         row.endpoint->setToolTip(item->profile.server + ':' + QString::number(item->profile.port));
         row.ports->setText(QString("SOCKS5 %1 · HTTP %2").arg(item->profile.socksPort).arg(item->profile.httpPort));
         row.ports->setVisible(item->state == ConnectionState::Running && item->ready);
-        row.operate->setText(item->state == ConnectionState::Stopping ? "正在断开…"
+        row.operate->setText(item->profile.server.isEmpty() && !item->isActive() ? "配置网关…"
+            : item->state == ConnectionState::Stopping ? "正在断开…"
             : isPending(*item) ? "取消连接" : item->isActive() ? "断开此线路" : "连接此线路");
         row.operate->setEnabled(!quitting && item->profile.isSupported() && item->state != ConnectionState::Stopping);
+        row.portal->setVisible(item->profile.protocolId == "atrust"
+            && (item->waitingForLogin || item->state == ConnectionState::Running));
+        row.portal->setText(item->waitingForLogin ? "继续认证" : "打开资源页");
         row.show->setChecked(it.key() == selectedPath);
     }
     disconnectAll->setVisible(connected + pending + stopping > 0);

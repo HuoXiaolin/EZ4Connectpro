@@ -179,7 +179,7 @@ void ConnectionUiController::handleConnectClicked()
             parentWidget,
             "需要配置证书",
             "当前配置选择了证书认证。\n"
-            "请通过“文件 → 配置引导”选择证书文件。"
+            "请在「编辑配置 → 网关与认证」中选择证书文件。"
         );
         return;
     }
@@ -288,7 +288,7 @@ void ConnectionUiController::handleProxyClicked()
 
             qInfo().noquote() << prefix + "系统代理未启用。请检查是否已有代理、PAC 或系统策略。";
             QMessageBox::information(parentWidget, "系统代理不可用",
-                "请检查是否已有代理、PAC 或系统策略。此连接可通过界面显示的本机代理端口使用。");
+                "请检查是否已有代理、PAC 或系统策略。也可复制工作台中的本地代理地址。");
         },
         Qt::SingleShotConnection
     );
@@ -326,7 +326,7 @@ void ConnectionUiController::startConnection(
         settings()->value("Common/AutoReconnect", false).toBool(),
         settings()->value("Common/ReconnectTime", 1).toInt() * 1000
     };
-    const QString network = profile.tunnel.tunMode ? QStringLiteral("内网路由") : QStringLiteral("本机代理");
+    const QString network = profile.tunnel.tunMode ? QStringLiteral("内网路由") : QStringLiteral("本地代理");
     qInfo().noquote() << "启动连接「" + readVpnProfile(*settings(), profileIdProvider()).name.simplified() + "」 · " + network;
     connectionSession->start(profile, reconnectPolicy);
 }

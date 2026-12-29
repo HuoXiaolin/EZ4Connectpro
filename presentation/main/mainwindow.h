@@ -49,7 +49,11 @@ protected:
 private:
     void upgradeSettings(bool interactive = true);
 
-    void clearLog();
+    void setupActivityLog();
+    void resetFilters();
+    void updateWorkspaceIcons();
+    void updateProfileLabels();
+    void resizeEvent(QResizeEvent *event) override;
 
     void resetConnectionUi();
     void setupWorkspace();
@@ -94,13 +98,6 @@ private:
 
     void openConfigurationGuide();
 
-    void promptConfigurationGuide(
-        const QString &windowTitle,
-        const QString &text
-    );
-
-    void promptFirstLaunchGuide();
-
     void renameCurrentProfile();
 
     void deleteCurrentProfile();
@@ -125,6 +122,7 @@ private:
     ProfileService *profileService;
     QString currentProfileId;
     QList<VpnProfile> profileEntries;
+    QStringList logLines;
     bool quitting = false;
 
     QPointer<SettingWindow> settingWindow;

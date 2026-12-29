@@ -21,6 +21,7 @@ struct TrayConnection
     IntranetRouting routing = IntranetRouting::LocalProxy;
     bool ready = false;
     bool ownsSystemProxy = false;
+    bool waitingForLogin = false;
 
     bool isActive() const;
     QString statusText() const;
@@ -42,6 +43,7 @@ signals:
     void showWindowRequested();
     void connectionRequested(const QString &settingsPath, bool connect);
     void showProfileRequested(const QString &settingsPath);
+    void openPortalRequested(const QString &settingsPath, bool resumeLogin);
     void disconnectAllRequested();
     void newProfileRequested();
     void importRequested();
@@ -59,6 +61,7 @@ private:
         QAction *endpoint;
         QAction *ports;
         QAction *operate;
+        QAction *portal;
         QAction *show;
     };
     void refresh();

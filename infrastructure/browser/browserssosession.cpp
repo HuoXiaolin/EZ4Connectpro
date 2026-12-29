@@ -65,7 +65,7 @@ void BrowserSsoSession::handleTimeout()
 {
     if (!server.isListening()) return;
     if (callbackDelivered) cancel(); // A closed portal tab may never fetch the prepared session.
-    else fail(QStringLiteral("浏览器登录已超时。请确认回传扩展已在当前浏览器配置中启用，再重新连接。"));
+    else fail(QStringLiteral("登录已超时。请启用回传扩展后点击「重新打开」，或切换到临时配置。"));
 }
 
 bool BrowserSsoSession::isCallback(const QByteArray &rawUrl, const QUrl &server)

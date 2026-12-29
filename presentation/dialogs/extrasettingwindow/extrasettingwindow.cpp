@@ -1,5 +1,7 @@
 #include "extrasettingwindow.h"
 #include "ui_extrasettingwindow.h"
+#include "presentation/presentationhelpers.h"
+#include <QPushButton>
 
 ExtraSettingWindow::ExtraSettingWindow(QDialog *parent) :
     QDialog(parent),
@@ -9,6 +11,16 @@ ExtraSettingWindow::ExtraSettingWindow(QDialog *parent) :
 
     setWindowModality(Qt::WindowModal);
     setAttribute(Qt::WA_DeleteOnClose);
+    ui->verticalLayout->setContentsMargins(18, 14, 18, 16);
+    ui->verticalLayout->setSpacing(10);
+    ui->buttonBox->button(QDialogButtonBox::Ok)->setText("返回编辑");
+    PresentationHelpers::markPrimary(ui->buttonBox->button(QDialogButtonBox::Ok));
+    ui->buttonBox->button(QDialogButtonBox::Cancel)->setText("取消");
+    for (auto *input : findChildren<QTextEdit *>())
+    {
+        input->setAcceptRichText(false);
+        input->setTabChangesFocus(true);
+    }
 
     connect(this, &QDialog::accepted,
             [&]()

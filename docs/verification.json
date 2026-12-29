@@ -1,12 +1,128 @@
 {
-  "version": "2.1.1",
-  "date": "2026-11-21",
+  "version": "2.1.2",
+  "date": "2026-12-29",
   "platform": "Windows x64",
   "artifact": "EZ4Connectpro-windows-x64.exe",
-  "artifact_bytes": 28717568,
-  "sha256": "1eb9d877ec4704daa30759745bce094ed11e809392c9f8a482b64bf03b219741",
-  "runtime_payload_bytes": 59601675,
+  "artifact_bytes": 28771840,
+  "sha256": "ff6a3629e0274fff0c5694141617a1fc1fe826f2f8f2b240516246bb5c136b37",
+  "runtime_payload_bytes": 59771509,
   "ctest": {
+    "passed": 19,
+    "failed": 0,
+    "seconds": 8.03,
+    "tests": [
+      "applicationlogger",
+      "settingsprofileloader",
+      "settingsmigrator",
+      "profileservice",
+      "profilemanager",
+      "startup_workspace",
+      "startup_first-use",
+      "startup_devices",
+      "startup_resources",
+      "startup_ui",
+      "startup_auto",
+      "startup_conflict",
+      "startup_shutdown",
+      "startup_manual-portal",
+      "startup_manual-portal-temporary",
+      "startup_signature",
+      "startup_sso-retry",
+      "devicetrust",
+      "traycontroller"
+    ],
+    "stage": "Targeted workspace regressions in two batches. Five data tests and fourteen on a separate Windows desktop."
+  },
+  "workspace_ui": {
+    "environment": "Windows x64, synthetic profiles, isolated desktop and loopback login fixture. No live gateway, real VPN routes, user settings or elevation prompts tested.",
+    "distinct_checks_including_ctest": 22,
+    "native_dialogs": [
+      "configurationguidedialog",
+      "graphcaptchawindow"
+    ],
+    "desktop_seconds_including_14_ctest": 7.93,
+    "chrome_sso_interactive_seconds": 3.35,
+    "checks": "New profile and first use, line filtering, keyboard navigation, staged settings, field errors, local proxy addresses, trusted devices, startup, tray, logs, login recovery and portal.",
+    "repeat_checks": [
+      {
+        "tests": [
+          "startup_workspace",
+          "startup_resources"
+        ],
+        "seconds": 2.86,
+        "scope": "150 percent scale, minimum width and both themes"
+      },
+      {
+        "tests": [
+          "startup_workspace",
+          "startup_resources"
+        ],
+        "seconds": 2.81,
+        "scope": "125 percent scale, final EasyConnect certificate and prompt-on-connect edits"
+      }
+    ],
+    "result": "All selected checks and repeats passed.",
+    "release_seconds_including_delivery": 23.72,
+    "delivery_seconds": 1.30,
+    "packaged_smoke": {
+      "seconds": 2.61,
+      "scope": "Released single EXE in an isolated Windows desktop with a temporary profile. Close to tray, restore by tray, exit through tray menu and verify process ownership.",
+      "passed": true,
+      "remaining_owned_processes": 0,
+      "input_desktop_unchanged": true
+    }
+  },
+  "earlier_browser_ctest": {
+    "passed": 7,
+    "failed": 0,
+    "seconds": 5.59,
+    "tests": [
+      "startup_auto",
+      "startup_resources",
+      "startup_manual-portal",
+      "startup_manual-portal-temporary",
+      "startup_sso-retry",
+      "browserssosession",
+      "connectionsession"
+    ],
+    "stage": "Targeted 2.1.2 checks. Real browser startup was verified separately after the final ready marker change."
+  },
+  "first_run_login": {
+    "version": "2.1.2",
+    "environment": "Windows independent desktop, synthetic loopback gateways, fresh profiles. No real company login. The reported computer, Edge and Firefox were not tested.",
+    "chrome": "159.0.8154.113",
+    "zen": "1.26b",
+    "observed": "A startup URL could be visible before a welcome page replaced it. Checking the URL twice still intermittently selected the wrong document in Chrome. Zen sometimes retained a startup blank after closing the final resource window.",
+    "final_native_checks": {
+      "passed": 13,
+      "failed": 0,
+      "seconds": 49.36,
+      "chrome": [
+        "welcome x3",
+        "temporary",
+        "portal-close",
+        "resource-tab",
+        "manual-cache",
+        "remember",
+        "expired"
+      ],
+      "zen": [
+        "welcome",
+        "temporary",
+        "portal-close",
+        "resources-close"
+      ],
+      "welcome": "The fixture replaced the startup document before it could acknowledge readiness. Each trial kept the welcome tab, loaded a separate visible login page once and received one callback.",
+      "chrome_manual_fixture_ms": 590
+    },
+    "interactive_ui": {
+      "checks": "Recover hidden dialog, expire and replace local link, change browser within the same core process, raise login without another page request, cancel without saving a new preference.",
+      "normal_seconds": 3.3,
+      "slow_seconds": 12.83,
+      "scope": "Normal test before final marker adjustment. Slow case after adjustment with a 9.5 second page delay. Checked light and dark Qt views at different scale factors."
+    }
+  },
+  "previous_browser_ctest": {
     "passed": 5,
     "failed": 0,
     "seconds": 6.0,
@@ -69,12 +185,12 @@
     "task_manager_visual_grouping": "Not verified: Task Manager returned a blank surface and no UI Automation children on the isolated desktop; no foreground fallback was used"
   },
   "package": {
-    "file_version": "2.1.1",
-    "product_version": "2.1.1",
-    "numeric_windows_version": "2.1.1.0",
+    "file_version": "2.1.2",
+    "product_version": "2.1.2",
+    "numeric_windows_version": "2.1.2.0",
     "embedded_zip_crc": "passed",
     "payload_files": 28,
-    "core_sha256": "dbd23de37afb974b0d673934f8b202a5fe623fbd85e282c00fdbe81a801752ed",
+    "core_sha256": "facc938662ad989efbe53d319b5a2ca073ef98a8cffc353c3971a526f50c1f0f",
     "wintun_sha256": "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce"
   },
   "desktop": "Independent WinSta0 desktop; input desktop unchanged",
@@ -85,7 +201,7 @@
   "delivery": {
     "source_root": "D:\\Agant\\Github_Source\\EZ4Connectpro",
     "release_file": "D:\\Agant\\Github_Releases\\EZ4Connectpro\\EZ4Connectpro-windows-x64.exe",
-    "source_files": 209,
+    "source_files": 217,
     "only_latest_release_file": true,
     "git_commit_or_push": false
   },
@@ -342,7 +458,7 @@
     "conclusion": "Local listener startup lines alone do not show a Codex connection failure. Matching routes/DNS/proxy can change paths. Existing settings were not changed; Codex upstream route was not identified.",
     "validation_stage": "Read-only snapshot before initial 2.1.0 delivery; not refreshed in this repair."
   },
-  "build_revision": "2026-11-21-windows-v2.1.1",
+  "build_revision": "2026-12-29-windows-v2.1.2",
   "historical_action_layout": {
     "passed": 3,
     "failed": 0,

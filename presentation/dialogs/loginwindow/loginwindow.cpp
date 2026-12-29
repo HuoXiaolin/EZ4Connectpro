@@ -14,6 +14,15 @@ LoginWindow::LoginWindow(QWidget *parent)
 
 	setWindowModality(Qt::WindowModal);
 	setAttribute(Qt::WA_DeleteOnClose);
+    ui->verticalLayout->setContentsMargins(20, 18, 20, 16);
+    ui->verticalLayout->setSpacing(14);
+    PresentationHelpers::markPrimary(ui->buttonBox->button(QDialogButtonBox::Ok));
+    ui->buttonBox->button(QDialogButtonBox::Ok)->setText("登录");
+    ui->buttonBox->button(QDialogButtonBox::Cancel)->setText("取消");
+    ui->saveLoginDetailCheckBox->setText("在此线路记住账号和密码");
+    ui->usernameLineEdit->setPlaceholderText("VPN 账号");
+    ui->passwordLineEdit->setPlaceholderText("VPN 密码");
+    setMinimumWidth(415);
 
 	connect(ui->buttonBox->button(QDialogButtonBox::Ok), &QPushButton::clicked,
 		[&]()

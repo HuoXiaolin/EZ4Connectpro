@@ -22,7 +22,12 @@ public:
     ~SettingWindow() override;
 
 private:
-    void loadSettings();
+    void loadSettings(const QSettings *source);
+    void updateAuthentication();
+    void save(bool closeAfterSave);
+    void feedback(const QString &text, bool error = false);
+    bool validateGateway();
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void updateRoutingControls();
     void applySettings();
     bool isAuthSettingChanged();

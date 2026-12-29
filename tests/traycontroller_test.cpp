@@ -67,12 +67,28 @@ int main(int argc, char **argv)
     ok &= check(yellow.red() > 180 && yellow.green() > 100 && yellow.blue() < 100 && yellow != idle,
                 "starting connection must show a yellow badge even when another profile is selected");
     ok &= check(tray.icon()->toolTip().contains("办公线路 · 连接中 · TUN"), "starting tunnel is missing from tooltip");
+    int portalRequests = 0;
+    bool resume = false;
+    QObject::connect(&tray, &TrayController::openPortalRequested, [&](const QString &path, bool login) {
+        if (path == "office.ini") ++portalRequests;
+        resume = login;
+    });
+    auto *portal = lineMenu(tray, "office.ini")->findChild<QAction *>("trayPortal");
+    ok &= check(portal && !portal->isVisible(), "Portal exposed before authentication");
+    office.waitingForLogin = true;
+    update();
+    portal->trigger();
+    ok &= check(portal->isVisible() && portal->text() == "继续认证" && portalRequests == 1 && resume,
+        "Tray did not resume login for the indicated line");
+    office.waitingForLogin = false;
     office.state = ConnectionState::Running;
     update();
     ok &= check(badge(tray) == yellow && tray.icon()->toolTip().contains("通道准备中"), "not-ready tunnel reported as connected");
 
     office.ready = true;
     update();
+    portal->trigger();
+    ok &= check(portal->text() == "打开资源页" && portalRequests == 2 && !resume, "Wrong portal action after login");
     const QColor green = badge(tray);
     ok &= check(green.green() > 120 && green.red() < 100 && green != yellow, "ready connection must show green");
     for (int size : {16, 20, 24, 32, 48})

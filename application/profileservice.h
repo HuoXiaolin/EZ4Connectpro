@@ -11,6 +11,19 @@
 class ProfileBackend;
 class QSettings;
 
+struct ProfileSetup
+{
+    QString authType = "cas";
+    QString loginDomain;
+    QString loginUrl;
+    QString browserMode = "temporary";
+#ifdef Q_OS_WIN
+    bool useTun = true;
+#else
+    bool useTun = false;
+#endif
+};
+
 enum class ProfileFileResult
 {
     Success,
@@ -42,7 +55,7 @@ public:
 
     bool switchTo(const QString &profileId);
     QString createAndSwitch(const QString &requestedName);
-    bool createAndSwitch(const VpnProfile &profile);
+    bool createAndSwitch(const VpnProfile &profile, const ProfileSetup &setup = {});
     ProfileFileResult importProfile(const QString &filePath);
     ProfileFileResult exportCurrentProfile(const QString &filePath) const;
     bool renameDisplayName(const QString &name);
@@ -52,7 +65,7 @@ public:
     QString normalizeProfileId(const QString &name) const;
 
 private:
-    bool saveNewProfile(VpnProfile profile, const QSettings *imported = nullptr);
+    bool saveNewProfile(VpnProfile profile, const QSettings *imported, const ProfileSetup &setup = {});
     std::unique_ptr<ProfileBackend> profileBackend;
     QSettings *currentSettings;
     QString currentId;

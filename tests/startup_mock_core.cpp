@@ -24,6 +24,12 @@ int main(int argc, char **argv)
         std::puts("VPN client setup error: reportEnv failed with code 10000008");
         return 1;
     }
+    if (qEnvironmentVariableIsSet("EZ4_QA_SSO_PROMPT"))
+    {
+        std::puts("Please enter the callback url:");
+        std::fflush(stdout);
+        return app.exec();
+    }
     const auto address = [&args](const QString &option)
     {
         const int index = args.indexOf(option);

@@ -1,48 +1,49 @@
-QMainWindow, QMenuBar { background: #edf3f6; }
-#aboutDialog, #startupSettingsDialog { background: #f7f9fa; }
-QLabel, QPlainTextEdit, QMenuBar, QMenu, QComboBox, QLineEdit, QListWidget { color: #182830; }
-QMenuBar::item:selected, QMenu::item:selected { background: #e3eaf0; }
-QMenu { background: #ffffff; border-color: #d7e0e5; }
-#applicationSubtitleLabel, #versionLabel, #profileFilterHint, #profileDetailLabel, #statusDetailLabel,
-#networkModeLabel, #routeSeparatorOne, #routeSeparatorTwo, #routeProfileLabel, #routeAuthLabel, #routeTunnelLabel { color: #526674; }
-#controlPanel { background: #ffffff; border-color: #d9e4e9; }
-#profileList::item:hover { background: #e8eef2; }
-#profileList::item:selected { color: #172b35; background: #dce7ee; }
-#profileList::item:focus, #profileSearch:focus, #protocolFilter:focus, #logPlainTextEdit:focus { border-color: #217398; }
-#profileSearch, #protocolFilter { background: #ffffff; border-color: #cbd9e1; }
-#profileSearch { selection-color: #152a36; selection-background-color: #cee9f6; }
-#routeProfileLabel[stageActive="true"], #routeAuthLabel[stageActive="true"], #routeTunnelLabel[stageActive="true"] {
-    border-bottom-color: #20799c; color: #145f7d;
+QMainWindow, QDialog, QMenuBar, #controlPanel { background: #ffffff; }
+QLabel, QPushButton, QMenuBar, QMenu, QComboBox, QLineEdit, QSpinBox, QListWidget, QTableWidget, QPlainTextEdit,
+QCheckBox, QRadioButton, QGroupBox, QTabBar, QHeaderView { color: #181b20; }
+QMenuBar, QTabWidget::pane, #profileSidebar { border-color: #e4e7ec; }
+#profileSidebar, #deviceTrustTable QHeaderView::section, #deviceTrustTable QTableCornerButton::section { background: #f2f4f7; }
+#networkSummary { background: #f6f7f9; }
+QMenu, QTextEdit, QLineEdit, QSpinBox, QComboBox, QComboBox QAbstractItemView, QTableWidget, QListWidget, QPlainTextEdit, QPushButton {
+    background: #ffffff; border-color: #d6dbe2; color: #181b20; selection-color: #181b20; selection-background-color: #e1e6ec;
 }
-#statusIndicator { background: #879ca8; }
-#statusIndicator[connectionState="starting"] { background: #b27624; }
-#statusIndicator[connectionState="running"] { background: #23774f; }
-#statusIndicator[connectionState="failed"] { background: #b44a49; }
-#pushButton2, #newProfilePushButton, #guidePushButton,
-#resourcePageButton, #manageTrustedDevicesButton, #settingPushButton, #profileActionsButton, #openLogPushButton, #copyLogPushButton,
-#clearLogPushButton, #aboutCloseButton { background: #ffffff; border-color: #d1dde3; color: #20353e; }
-#pushButton1 { background: #15678b; border-color: #15678b; color: #ffffff; }
-#pushButton1:hover { background: #115778; }
-#pushButton1[connectionState="running"], #pushButton1[connectionState="starting"] { background: #ffffff; border-color: #cda9a9; color: #8f3737; }
-#pushButton1[connectionState="running"]:hover, #pushButton1[connectionState="starting"]:hover { background: #fbf2f2; }
-#pushButton2:hover, #newProfilePushButton:hover,
-#guidePushButton:hover, #resourcePageButton:hover, #manageTrustedDevicesButton:hover, #settingPushButton:hover, #profileActionsButton:hover, #openLogPushButton:hover,
-#copyLogPushButton:hover, #clearLogPushButton:hover, #aboutCloseButton:hover { background: #f0f5f8; border-color: #adc2cd; }
-#pushButton1:focus, #pushButton2:focus, #newProfilePushButton:focus,
-#guidePushButton:focus, #resourcePageButton:focus, #manageTrustedDevicesButton:focus, #settingPushButton:focus, #profileActionsButton:focus, #openLogPushButton:focus,
-#copyLogPushButton:focus, #clearLogPushButton:focus, #aboutCloseButton:focus { border-color: #2181b0; }
-#pushButton1:disabled, #pushButton2:disabled, #guidePushButton:disabled, #resourcePageButton:disabled, #manageTrustedDevicesButton:disabled, #settingPushButton:disabled, #profileActionsButton:disabled {
-    background: #edf2f4; border-color: #dce4e7; color: #627983;
+QSpinBox::up-button:hover, QSpinBox::down-button:hover, QMenuBar::item:selected, QMenu::item:selected, QPushButton:hover, QTabBar::tab:hover,
+QListWidget::item:hover:!selected { background: #eef0f3; }
+QGroupBox, #deviceTrustTable QHeaderView::section { border-color: #e4e7ec; }
+QGroupBox::title { background: #ffffff; }
+QPushButton:pressed { background: #e1e6ec; }
+QMenu::item:disabled, QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QPushButton:disabled,
+QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled, QListWidget:disabled { color: #838b97; }
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QPushButton:disabled { background: #f6f7f9; border-color: #e4e7ec; }
+QTabBar::tab:selected { border-bottom-color: #1d5fbf; }
+QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus, QTableWidget:focus, QListWidget:focus { border-color: #1d5fbf; }
+QMenu::separator, #controlDivider { background: #e4e7ec; }
+QScrollBar::handle:vertical { background: #c9cfd8; }
+#versionLabel, #profileCountLabel, #profileFilterHint, #profileDetailLabel, #statusDetailLabel, #statusTitleLabel, #logCount,
+#modeTitle, #authTitle, #socksTitle, #httpTitle, #endpointLabel, #deviceScope, #startupSelectionHint, #settingsFeedback,
+#dialogCaption, #ssoStatusDetail, #guideStep, #authHint, #routeHint, #deviceTrustStatus, #deviceTrustTable QHeaderView::section { color: #596270; }
+#deviceTrustTable::item:selected { background: #e1e6ec; color: #181b20; border: 0; }
+#deviceTrustTable QHeaderView::section { background-color: #f6f7f9; border: none; border-bottom: 1px solid #e4e7ec; }
+#profileList { selection-background-color: #e1e6ec; }
+#statusIndicator { background: #838b97; }
+#statusIndicator[connectionState="running"] { background: #08704c; }
+#statusIndicator[connectionState="starting"] { background: #905709; }
+#statusIndicator[connectionState="failed"] { background: #b23535; }
+#statusTitleLabel[connectionState="running"] { color: #08704c; }
+#statusTitleLabel[connectionState="starting"] { color: #905709; }
+#statusTitleLabel[connectionState="failed"], #deviceTrustUnbind:enabled, #resetDefaultPushButton,
+#validationMessage, #settingsFeedback[error="true"], #debugSecurityWarningLabel { color: #b23535; }
+#pushButton1:enabled, #primaryAction:enabled, #deviceTrustAddSelf:enabled, #ssoShowPage:enabled, #aboutCloseButton {
+    background: #181b20; color: #ffffff; border-color: #181b20;
 }
-#controlDivider { background: #e4ecf0; }
-#logPlainTextEdit { background: #f7f9fa; border-color: #e0e8ed; color: #30464f; selection-background-color: #cce6f4; }
-QScrollBar::handle:vertical { background: #b7c7cf; }
-
-#deviceTrustDialog, #deviceTrustConfirmation { background: #f7f9fa; }
-#deviceTrustTable, #deviceTrustIdentifier { background: #ffffff; color: #182830; border-color: #cbd9e1; selection-color: #172b35; selection-background-color: #dce7ee; }
-#deviceTrustTable QHeaderView::section { background: #edf3f6; color: #182830; border-color: #cbd9e1; }
-#deviceTrustTable QTableCornerButton::section { background: #edf3f6; }
-#deviceTrustDialog QPushButton { background: #ffffff; color: #20353e; border-color: #adc2cd; }
-#deviceTrustDialog QPushButton:hover { background: #f0f5f8; }
-#deviceTrustDialog QPushButton:focus, #deviceTrustIdentifier:focus { border-color: #2181b0; }
-#deviceTrustDialog QPushButton:disabled { background: #edf2f4; color: #627983; border-color: #dce4e7; }
+#pushButton1:enabled:hover, #primaryAction:enabled:hover, #deviceTrustAddSelf:enabled:hover,
+#ssoShowPage:enabled:hover, #aboutCloseButton:hover { background: #393d44; }
+#pushButton1:enabled:focus, #primaryAction:enabled:focus, #deviceTrustAddSelf:enabled:focus,
+#ssoShowPage:enabled:focus { border-color: #1d5fbf; }
+#pushButton1[activeSession="true"]:enabled { background: #ffffff; border-color: #d6dbe2; color: #b23535; }
+#pushButton1[activeSession="true"]:enabled:hover { background: #eef0f3; border-color: #b23535; }
+#startupClearSelection, #resetFilters, #socksCopy, #httpCopy { background: transparent; border-color: transparent; }
+#socksCopy:hover, #httpCopy:hover, #startupClearSelection, #resetFilters { color: #1d5fbf; }
+#startupClearSelection:focus, #socksCopy:focus, #httpCopy:focus, #resetFilters:focus { border-color: #1d5fbf; }
+#logPlainTextEdit { color: #38404b; background: #f6f7f9; border-color: #e4e7ec; }
+#logPlainTextEdit:focus { border-color: #1d5fbf; }

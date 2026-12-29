@@ -176,9 +176,9 @@ QString ProfileService::createAndSwitch(const QString &requestedName)
     return profileId;
 }
 
-bool ProfileService::createAndSwitch(const VpnProfile &profile)
+bool ProfileService::createAndSwitch(const VpnProfile &profile, const ProfileSetup &setup)
 {
-    return saveNewProfile(profile);
+    return saveNewProfile(profile, nullptr, setup);
 }
 
 ProfileFileResult ProfileService::importProfile(const QString &filePath)
@@ -243,7 +243,7 @@ ProfileFileResult ProfileService::exportCurrentProfile(const QString &filePath) 
         ? ProfileFileResult::Success : ProfileFileResult::WriteFailed;
 }
 
-bool ProfileService::saveNewProfile(VpnProfile profile, const QSettings *imported)
+bool ProfileService::saveNewProfile(VpnProfile profile, const QSettings *imported, const ProfileSetup &setup)
 {
     if (profile.name.trimmed().isEmpty() || !profile.isSupported())
     {
@@ -307,6 +307,12 @@ bool ProfileService::saveNewProfile(VpnProfile profile, const QSettings *importe
         else
         {
             DefaultSettings::reset(newSettings);
+            newSettings.setValue("ZJUConnect/TunEnabled", setup.useTun);
+            newSettings.setValue("Common/AutoIntranetRoutes", setup.useTun);
+            newSettings.setValue("ZJUConnect/LoginDomain", setup.loginDomain);
+            newSettings.setValue("ZJUConnect/AuthType", setup.authType);
+            newSettings.setValue("ZJUConnect/LoginURL", setup.loginUrl);
+            newSettings.setValue(ApplicationConstants::SsoBrowserModeKey, setup.browserMode);
         }
         writeVpnProfile(newSettings, profile);
         newSettings.setValue("ZJUConnect/SOCKS5Port", socksPort);

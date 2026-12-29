@@ -41,6 +41,84 @@ HWND fixtureWindow(const QString &title)
     }, reinterpret_cast<LPARAM>(&search));
     return search.window;
 }
+
+// Emulate a first-run browser replacing the app's startup document with a
+// welcome page before the controller connects. The original tab must survive.
+int runWelcomeFixture(QCoreApplication &app, const QString &program)
+{
+    QTemporaryDir root;
+    if (!root.isValid()) return 1;
+    const auto temp = QFile::encodeName(QDir::toNativeSeparators(root.path()));
+    qputenv("TMP", temp);
+    qputenv("TEMP", temp);
+    QTcpServer server;
+    server.setProxy(QNetworkProxy::NoProxy);
+    if (!server.listen(QHostAddress::LocalHost)) return 1;
+    const QByteArray origin = "http://127.0.0.1:" + QByteArray::number(server.serverPort());
+    const QUrl gateway = QUrl::fromEncoded(origin);
+    TemporaryBrowserSsoSession browser;
+    int welcomes = 0, logins = 0, opening = 0, ready = 0;
+    QObject::connect(&browser, &TemporaryBrowserSsoSession::interactionRequired, &app, [&]()
+    {
+        const auto dirs = QDir(root.path()).entryList({"EZ4Connectpro-login-*"}, QDir::Dirs | QDir::NoDotAndDotDot);
+        if (dirs.size() != 1) qFatal("Unexpected temporary profile");
+        QFile marker(root.filePath(dirs.first() + "/connect.html"));
+        if (!marker.open(QIODevice::ReadWrite)) qFatal("Missing temporary startup document");
+        const auto page = marker.readAll();
+        if (page.isEmpty() || page.contains(origin) || page.contains("login-fixture") || !marker.resize(0) || !marker.seek(0))
+            qFatal("Unexpected login data in startup document");
+        marker.write("<script>location.replace('" + origin + "/welcome')</script>");
+    });
+    QObject::connect(&browser, &TemporaryBrowserSsoSession::openingLoginPage, &app, [&]() { ++opening; });
+    QObject::connect(&browser, &TemporaryBrowserSsoSession::loginPageReady, &app, [&]() { ++ready; });
+    QObject::connect(&browser, &TemporaryBrowserSsoSession::failed, &app, [&](const QString &reason)
+    {
+        qCritical().noquote() << reason;
+        app.exit(1);
+    });
+    QObject::connect(&server, &QTcpServer::newConnection, &server, [&]()
+    {
+        while (auto *socket = server.nextPendingConnection())
+        {
+            QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket, bytes = QByteArray{}]() mutable
+            {
+                bytes += socket->readAll();
+                if (!bytes.contains("\r\n\r\n")) return;
+                const auto path = bytes.split(' ').value(1);
+                QByteArray html;
+                if (path == "/welcome")
+                {
+                    ++welcomes;
+                    html = "<title>First run</title><script>sessionStorage.welcome='yes'</script>";
+                }
+                else if (path == "/login-fixture")
+                {
+                    ++logins;
+                    html = "<title>Login</title><script>setTimeout(()=>{location.replace("
+                           "sessionStorage.welcome ? '/wrong-tab' : document.hidden ? '/hidden' : "
+                           "'/passport/v1/auth/cas?ticket=ST-test')},400)</script>";
+                }
+                else if (path == "/wrong-tab" || path == "/hidden" || path.startsWith("/passport/"))
+                {
+                    qCritical() << "Changed welcome tab:" << (path == "/wrong-tab") << "hidden:" << (path == "/hidden");
+                    app.exit(1);
+                }
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n" + html);
+                socket->disconnectFromHost();
+            });
+        }
+    });
+    QObject::connect(&browser, &TemporaryBrowserSsoSession::callbackReceived, &app, [&](const QByteArray &url)
+    {
+        qInfo() << "First-run fixture: welcome, login, opening, ready" << welcomes << logins << opening << ready;
+        app.exit(welcomes == 1 && logins == 1 && opening == 1 && ready == 1
+                 && url == origin + "/passport/v1/auth/cas?ticket=ST-test" ? 0 : 1);
+    });
+    QTimer::singleShot(0, &app, [&]() { browser.start(gateway.resolved(QUrl("/login-fixture")), gateway, program); });
+    QTimer::singleShot(18000, &app, [&]() { app.exit(2); });
+    return app.exec();
+}
 #endif
 bool writeGatewayFixture(const QString &file, const QUrl &gateway)
 {
@@ -187,7 +265,11 @@ int runPortalFixture(QCoreApplication &app, const QString &program, bool direct 
         }
         else if (!closeSent)
         {
-            if (const auto window = fixtureWindow(title)) closeSent = PostMessageW(window, WM_CLOSE, 0, 0);
+            if (const auto window = fixtureWindow(title))
+            {
+                closeSent = PostMessageW(window, WM_CLOSE, 0, 0);
+                qInfo() << "Close requested on the fixture portal window:" << closeSent;
+            }
         }
         else if (!browser.isActive() && !fixtureWindow(title))
         {
@@ -668,6 +750,7 @@ int main(int argc, char *argv[])
     if (arguments.size() == 3 && arguments[1] == "--portal") return runPortalFixture(app, arguments[2]);
     if (arguments.size() == 3 && arguments[1] == "--resources") return runPortalFixture(app, arguments[2], true);
 #ifdef Q_OS_WIN
+    if (arguments.size() == 3 && arguments[1] == "--welcome") return runWelcomeFixture(app, arguments[2]);
     if (arguments.size() == 3 && arguments[1] == "--portal-close") return runPortalFixture(app, arguments[2], false, PortalClose::Window);
     if (arguments.size() == 3 && arguments[1] == "--resources-close") return runPortalFixture(app, arguments[2], true, PortalClose::Window);
     if (arguments.size() == 3 && arguments[1] == "--resource-tab") return runPortalFixture(app, arguments[2], true, PortalClose::Tab);

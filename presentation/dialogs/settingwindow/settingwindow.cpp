@@ -4,6 +4,9 @@
 #include <QMessageBox>
 #include <QHostAddress>
 #include <QStandardPaths>
+#include <QScreen>
+#include <QStyle>
+#include <QTemporaryDir>
 
 #include "settingwindow.h"
 
@@ -13,6 +16,7 @@
 #include "application/defaultsettings.h"
 #include "infrastructure/storage/applicationpaths.h"
 #include "presentation/presentationhelpers.h"
+#include "presentation/dialogs/gatewayinput.h"
 
 SettingWindow::SettingWindow(QWidget *parent, QSettings *inputSettings, const QString &profileId) :
     QDialog(parent),
@@ -25,26 +29,52 @@ SettingWindow::SettingWindow(QWidget *parent, QSettings *inputSettings, const QS
 
     setWindowModality(Qt::WindowModal);
     setAttribute(Qt::WA_DeleteOnClose);
+    setMinimumSize(580, 395);
+    resize(width(), qBound(395, screen()->availableGeometry().height() - 90, 610));
+    const auto name = readVpnProfile(*settings, profileId).name;
+    ui->dialogHeading->setTextFormat(Qt::PlainText);
+    ui->dialogHeading->setToolTip(name);
+    ui->dialogHeading->setText("编辑配置  /  " + ui->dialogHeading->fontMetrics().elidedText(name, Qt::ElideRight, 350));
+    ui->buttonBox->button(QDialogButtonBox::Cancel)->setText("取消");
+    ui->buttonBox->button(QDialogButtonBox::Apply)->setText("应用");
+    auto *saveButton = ui->buttonBox->button(QDialogButtonBox::Ok);
+    saveButton->setText("保存");
+    PresentationHelpers::markPrimary(saveButton);
+    ui->serverPortSpinBox->setMaximumWidth(112);
+    ui->footer->setStretch(0, 1);
+    for (auto *page : findChildren<QScrollArea *>())
+    {
+        page->viewport()->setAutoFillBackground(false);
+        page->widget()->setAutoFillBackground(false);
+    }
+    saveButton->setDefault(true);
+    for (auto *button : findChildren<QPushButton *>()) button->setAutoDefault(button == saveButton);
+    for (auto *edit : findChildren<QSpinBox *>()) edit->installEventFilter(this);
+    ui->ssoBrowserModeCombo->installEventFilter(this);
 
     ui->ssoBrowserModeCombo->addItem("临时浏览器配置", "temporary");
-    ui->ssoBrowserModeCombo->addItem("系统默认浏览器", "system");
-    loadSettings();
+    ui->ssoBrowserModeCombo->addItem("系统默认浏览器 · 需回传扩展", "system");
+    loadSettings(settings);
     for (auto *button : {ui->autoIntranetRoutesCheckBox, ui->tunCheckBox, ui->dnsHijackCheckBox})
     {
         connect(button, &QCheckBox::toggled, this, &SettingWindow::updateRoutingControls);
     }
-    const auto showBrowserMode = [this]()
+    for (auto *button : findChildren<QRadioButton *>())
     {
-        const bool visible = ui->atrustRadioButton->isChecked()
-            && (ui->casRadioButton->isChecked() || ui->oauth2RadioButton->isChecked());
-        ui->ssoBrowserModeLabel->setVisible(visible);
-        ui->ssoBrowserModeCombo->setVisible(visible);
-    };
-    for (auto *button : {ui->atrustRadioButton, ui->casRadioButton, ui->oauth2RadioButton})
-    {
-        connect(button, &QRadioButton::toggled, this, showBrowserMode);
+        connect(button, &QRadioButton::toggled, this, &SettingWindow::updateAuthentication);
     }
-    showBrowserMode();
+    connect(ui->ssoBrowserModeCombo, &QComboBox::currentIndexChanged, this, &SettingWindow::updateAuthentication);
+    connect(ui->keepAliveCheckBox, &QCheckBox::toggled, ui->keepAliveUrlLineEdit, &QLineEdit::setEnabled);
+    connect(ui->serverAddressLineEdit, &QLineEdit::editingFinished, this, [this]() {
+        normalizeGateway(ui->serverAddressLineEdit, ui->serverPortSpinBox);
+    });
+    for (auto *input : findChildren<QLineEdit *>())
+        connect(input, &QLineEdit::textEdited, ui->settingsFeedback, &QLabel::clear);
+    for (auto *input : findChildren<QSpinBox *>())
+        connect(input, &QSpinBox::valueChanged, ui->settingsFeedback, &QLabel::clear);
+    for (auto *button : findChildren<QAbstractButton *>())
+        connect(button, &QAbstractButton::toggled, ui->settingsFeedback, &QLabel::clear);
+    connect(ui->ssoBrowserModeCombo, &QComboBox::currentIndexChanged, ui->settingsFeedback, &QLabel::clear);
 
     connect(ui->openLogDirectoryPushButton, &QPushButton::clicked, this, [this]()
     {
@@ -70,46 +100,32 @@ SettingWindow::SettingWindow(QWidget *parent, QSettings *inputSettings, const QS
 						customDNS = customDNS_;
 						customProxyDomain = customProxyDomain_;
 						extraArguments = extraArg;
+                        feedback("高级规则已修改，请保存当前线路。");
                     });
 
                 extraSettingWindow->show();
             });
 
-    connect(ui->buttonBox->button(QDialogButtonBox::Ok), &QPushButton::clicked, [&]() {
-        if (shouldCheckCredential() && !PresentationHelpers::confirmCredentials(
-                ui->usernameLineEdit->text(),
-                ui->passwordLineEdit->text()
-            ))
-            return;
-        if (isAuthSettingChanged())
-            ApplicationPaths::clearClientData(this->profileId);
-        applySettings();
-        accept();
-    });
-
-    connect(ui->buttonBox->button(QDialogButtonBox::Apply), &QPushButton::clicked, [&]() {
-        if (shouldCheckCredential() && !PresentationHelpers::confirmCredentials(
-                ui->usernameLineEdit->text(),
-                ui->passwordLineEdit->text()
-            ))
-            return;
-        if (isAuthSettingChanged())
-            ApplicationPaths::clearClientData(this->profileId);
-        applySettings();
-        loadSettings();
-    });
+    connect(saveButton, &QPushButton::clicked, this, [this]() { save(true); });
+    connect(ui->buttonBox->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, [this]() { save(false); });
 
     connect(ui->resetDefaultPushButton, &QPushButton::clicked,
         [&]()
         {
-            int status = QMessageBox::warning(this, "警告", "将会重置所有设置，是否继续？", QMessageBox::Ok, QMessageBox::Cancel);
-            if (status == QMessageBox::Ok)
-            {
-                settings->clear();
-				DefaultSettings::reset(*settings);
-				settings->sync();
-                loadSettings();
-            }
+            if (QMessageBox::warning(this, "恢复此线路默认值",
+                "保留线路名称、网关、协议和代理端口，重置其他设置及登录信息。\n点击「保存」或「应用」后生效。",
+                QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Ok) return;
+            QTemporaryDir scratch;
+            if (!scratch.isValid()) return feedback("无法准备默认配置。", true);
+            QSettings defaults(scratch.filePath("defaults.ini"), QSettings::IniFormat);
+            DefaultSettings::reset(defaults);
+            const auto profile = readVpnProfile(*settings, this->profileId);
+            writeVpnProfile(defaults, profile);
+            defaults.setValue("ZJUConnect/SOCKS5Port", profile.socksPort);
+            defaults.setValue("ZJUConnect/HTTPPort", profile.httpPort);
+            defaults.remove("ZJUConnect/LoginDomain");
+            loadSettings(&defaults);
+            feedback("已载入默认值，尚未保存。");
         });
 
     connect(ui->passwordVisibleCheckBox, &QCheckBox::checkStateChanged,
@@ -143,6 +159,7 @@ SettingWindow::SettingWindow(QWidget *parent, QSettings *inputSettings, const QS
         });
 
     connect(ui->authSelectPushButton, &QPushButton::clicked, this, [&]() {
+        if (!validateGateway()) return;
         authInfoWindow = new AuthInfoWindow(this);
         connect(authInfoWindow, &AuthInfoWindow::finishAuthInfo, this,
                 [&](const QString &authType, const QString &loginDomain, const QString &loginUrl) {
@@ -178,13 +195,88 @@ SettingWindow::~SettingWindow()
 
 bool SettingWindow::shouldCheckCredential()
 {
-    if (ui->atrustRadioButton->isChecked())
-        return ui->pswRadioButton->isChecked();
-    else
-        return !ui->certFileLineEdit->text().isEmpty();
+    // An empty pair is valid: the connection flow will ask for it at login.
+    const bool passwordLogin = ui->atrustRadioButton->isChecked() ? ui->pswRadioButton->isChecked()
+        : ui->certFileLineEdit->text().trimmed().isEmpty();
+    return passwordLogin && (!ui->usernameLineEdit->text().isEmpty() || !ui->passwordLineEdit->text().isEmpty());
 }
 
-void SettingWindow::loadSettings()
+bool SettingWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::Wheel && !static_cast<QWidget *>(watched)->hasFocus())
+    {
+        event->ignore();
+        return true;
+    }
+    return QDialog::eventFilter(watched, event);
+}
+
+void SettingWindow::feedback(const QString &text, bool error)
+{
+    auto *label = ui->settingsFeedback;
+    label->setText(text);
+    label->setProperty("error", error);
+    label->style()->unpolish(label);
+    label->style()->polish(label);
+}
+
+bool SettingWindow::validateGateway()
+{
+    if (normalizeGateway(ui->serverAddressLineEdit, ui->serverPortSpinBox)) return true;
+    ui->tabWidget->setCurrentWidget(ui->loginTab);
+    ui->serverAddressLineEdit->setFocus();
+    feedback("请填写有效网关，去掉路径和查询参数。", true);
+    return false;
+}
+
+void SettingWindow::save(bool closeAfterSave)
+{
+    if (!validateGateway()) return;
+    if (ui->socks5PortSpinBox->value() == ui->httpPortSpinBox->value())
+    {
+        ui->tabWidget->setCurrentWidget(ui->routingTab);
+        ui->httpPortSpinBox->setFocus();
+        ui->httpPortSpinBox->selectAll();
+        return feedback("HTTP 和 SOCKS5 需要不同的端口。", true);
+    }
+    if (ui->tunCheckBox->isChecked() && ui->tcpTunnelModeCheckBox->isChecked())
+    {
+        ui->tabWidget->setCurrentWidget(ui->advancedTab);
+        ui->tcpTunnelModeCheckBox->setFocus();
+        return feedback("使用 TUN 时请取消「禁用 L3 隧道」。", true);
+    }
+    if (shouldCheckCredential() && !PresentationHelpers::confirmCredentials(
+            ui->usernameLineEdit->text(), ui->passwordLineEdit->text())) return;
+    const bool authChanged = isAuthSettingChanged();
+    applySettings();
+    if (settings->status() != QSettings::NoError) return feedback("保存失败，请检查配置目录权限。", true);
+    if (authChanged) ApplicationPaths::clearClientData(profileId);
+    if (closeAfterSave) accept();
+    else feedback("已应用到当前线路。");
+}
+
+void SettingWindow::updateAuthentication()
+{
+    const bool atrust = ui->atrustRadioButton->isChecked();
+    const bool sso = ui->casRadioButton->isChecked() || ui->oauth2RadioButton->isChecked();
+    const bool sms = ui->smsCheckCodeRadioButton->isChecked();
+    ui->authInfoGroupBox->setVisible(atrust);
+    ui->extraAuthGroupBox->setVisible(!atrust);
+    ui->credentialGroup->setVisible(!atrust || ui->pswRadioButton->isChecked());
+    ui->ssoBrowserModeLabel->setVisible(sso);
+    ui->ssoBrowserModeCombo->setVisible(sso);
+    ui->label_4->setVisible(sso);
+    ui->loginUrlLineEdit->setVisible(sso);
+    for (auto *label : {ui->label_5, ui->label_6, ui->label_7}) label->setVisible(sms);
+    ui->countryCodeLineEdit->setVisible(sms);
+    ui->phoneNumberLineEdit->setVisible(sms);
+    ui->authHint->setText(sso ? (ui->ssoBrowserModeCombo->currentData() == "system"
+        ? "系统默认浏览器需要启用回传扩展。已有会话有效时会直接连接。"
+        : "需要认证时才打开临时浏览器，无需安装回传扩展。")
+        : sms ? "留空时，连接前会提示输入手机号码。" : "可在连接时输入账号和密码。");
+}
+
+void SettingWindow::loadSettings(const QSettings *settings)
 {
     ui->configVersionLabel->setText(
         "当前配置文件版本：" + QString::number(settings->value("Common/ConfigVersion").toInt()) +
@@ -271,7 +363,7 @@ void SettingWindow::loadSettings()
     );
 
     ui->tunCheckBox->setChecked(tunEnabled(*settings));
-    ui->tunCheckBox->setToolTip("开启后使用虚拟网卡。关闭后只启动本机代理。");
+    ui->tunCheckBox->setToolTip("开启后使用虚拟网卡。关闭后只启动本地代理。");
     ui->routeCheckBox->setChecked(settings->value("ZJUConnect/AddRoute").toBool());
     ui->dnsHijackCheckBox->setChecked(settings->value("ZJUConnect/DNSHijack").toBool());
     ui->fakeIPCheckBox->setChecked(settings->value("ZJUConnect/FakeIP").toBool());
@@ -284,7 +376,9 @@ void SettingWindow::loadSettings()
 	customProxyDomain = settings->value("ZJUConnect/CustomProxyDomain").toString();
     extraArguments = advancedNetwork ? settings->value("ZJUConnect/ExtraArguments").toString() : QString{};
 
+    updateAuthentication();
     updateRoutingControls();
+    ui->keepAliveUrlLineEdit->setEnabled(ui->keepAliveCheckBox->isChecked());
 
 	ui->dnsLineEdit->setDisabled(ui->dnsAutoCheckBox->isChecked());
 }
@@ -292,6 +386,9 @@ void SettingWindow::loadSettings()
 void SettingWindow::updateRoutingControls()
 {
     const bool hasTun = ui->tunCheckBox->isChecked();
+    ui->routeHint->setText(!hasTun ? "仅启动本地代理。连接后可自行设置系统代理，已有代理保持不变。"
+        : ui->autoIntranetRoutesCheckBox->isChecked() ? "连接时申请管理员权限，自动添加网关下发的内网路由。"
+        : "使用虚拟网卡，是否添加路由由下方选项决定。");
     ui->autoIntranetRoutesCheckBox->setEnabled(hasTun);
     ui->routeCheckBox->setEnabled(hasTun && !ui->autoIntranetRoutesCheckBox->isChecked());
     ui->dnsHijackCheckBox->setEnabled(hasTun);
@@ -303,7 +400,8 @@ void SettingWindow::applySettings()
     settings->setValue("Credential/Username", ui->usernameLineEdit->text());
     settings->setValue("Credential/Password", QString(ui->passwordLineEdit->text().toUtf8().toBase64()));
     settings->setValue("Credential/TOTPSecret", ui->totpSecretLineEdit->text());
-    settings->setValue("Credential/CertFile", ui->certFileLineEdit->text());
+    const QString certificate = ui->certFileLineEdit->text().trimmed();
+    settings->setValue("Credential/CertFile", certificate);
     settings->setValue("Credential/CertPassword", QString(ui->certPasswordLineEdit->text().toUtf8().toBase64()));
     settings->setValue(
         "ZJUConnect/CredentialsAsArguments",
@@ -343,7 +441,7 @@ void SettingWindow::applySettings()
     settings->setValue("ZJUConnect/Protocol", ui->atrustRadioButton->isChecked() ? "atrust" : "easyconnect");
     settings->setValue(
         "ZJUConnect/EasyConnectAuthType",
-        ui->certFileLineEdit->text().isEmpty() ? "password" : "certificate"
+        certificate.isEmpty() ? "password" : "certificate"
     );
     settings->setValue("ZJUConnect/LoginDomain", ui->loginDomainLineEdit->text());
     QString authType;
@@ -419,7 +517,8 @@ bool SettingWindow::isAuthSettingChanged()
     else
         currentAuthType = "psw";
 
-    return currentAuthType != settings->value("ZJUConnect/AuthType").toString() ||
+    return !ui->atrustRadioButton->isChecked() ||
+           currentAuthType != settings->value("ZJUConnect/AuthType").toString() ||
            ui->loginDomainLineEdit->text() != settings->value("ZJUConnect/LoginDomain").toString() ||
            ((currentAuthType == "cas" || currentAuthType == "httpsOauth2") &&
             ui->loginUrlLineEdit->text() != settings->value("ZJUConnect/LoginURL").toString()) ||

@@ -1,44 +1,71 @@
-QLabel, QPlainTextEdit, QMenuBar, QMenu, QComboBox, QLineEdit, QListWidget { font-size: 9.75pt; }
-QMenuBar { padding: 1px 10px; }
-QMenuBar::item { background: transparent; border-radius: 4px; padding: 5px 10px; }
-QMenu { border: 1px solid; padding: 6px; }
-QMenu::item { border-radius: 4px; padding: 7px 24px 7px 10px; }
-#applicationNameLabel { font-size: 12.75pt; font-weight: 650; }
-#applicationSubtitleLabel, #versionLabel, #profileFilterHint { font-size: 9pt; }
-#profileSectionLabel, #logTitleLabel { font-size: 11.25pt; font-weight: 650; }
-#profileNameLabel { font-size: 19.5pt; font-weight: 650; }
-#aboutTitleLabel { font-size: 16.5pt; font-weight: 650; }
-#aboutCreditsLabel { font-weight: 650; }
-#statusTitleLabel, #endpointLabel { font-size: 10.5pt; font-weight: 600; }
-#statusIndicator { border-radius: 4px; }
-#controlPanel { border: 1px solid; border-radius: 16px; }
-#profileList { border: 0; padding: 1px; outline: 0; background: transparent; }
-#profileList::item { padding: 4px 10px; border: 1px solid transparent; border-radius: 7px; }
-#profileList::item:focus { border: 1px solid; }
-#profileSearch, #protocolFilter { min-height: 32px; padding: 0 8px; border: 1px solid; border-radius: 6px; }
-#protocolFilter::drop-down { subcontrol-origin: padding; width: 24px; border: 0; }
-#protocolFilter::down-arrow { image: url(:/resource/chevron-down.svg); width: 12px; height: 12px; }
-#controlDivider { min-height: 1px; max-height: 1px; border: 0; }
-#routeProfileLabel, #routeAuthLabel, #routeTunnelLabel { padding: 2px 1px 4px; border-bottom: 2px solid transparent; }
-#routeProfileLabel[stageActive="true"], #routeAuthLabel[stageActive="true"], #routeTunnelLabel[stageActive="true"] { font-weight: 650; }
-#pushButton1, #pushButton2, #newProfilePushButton,
-#guidePushButton, #resourcePageButton, #manageTrustedDevicesButton, #settingPushButton, #profileActionsButton,
-#openLogPushButton, #copyLogPushButton, #clearLogPushButton, #aboutCloseButton {
-    min-height: 32px; border: 1px solid; border-radius: 6px; font-size: 9.75pt; padding: 0 12px;
+QLabel, QPushButton, QMenuBar, QMenu, QComboBox, QLineEdit, QSpinBox, QListWidget, QTableWidget,
+QCheckBox, QRadioButton, QGroupBox, QTabBar, QHeaderView { font-size: 9.75pt; }
+QMenuBar { padding: 2px 8px; border-bottom: 1px solid; }
+QMenuBar::item { background: transparent; border-radius: 4px; padding: 4px 10px; }
+QMenu { border: 1px solid; padding: 5px; }
+QMenu::item { border-radius: 4px; padding: 7px 28px 7px 12px; }
+QMenu::separator { margin: 5px 8px; height: 1px; }
+QPushButton {
+    min-height: 32px; padding: 0 11px; border: 1px solid; border-radius: 6px;
 }
-#profileActionsButton { padding-right: 24px; }
-#profileActionsButton::menu-indicator { subcontrol-position: right center; right: 8px; }
-#pushButton1 { min-height: 36px; padding: 0 17px; font-weight: 650; }
-#logPlainTextEdit { border: 1px solid; border-radius: 7px; padding: 8px; }
-QScrollBar:vertical { background: transparent; width: 9px; margin: 2px; }
+QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border: 1px solid; }
+QLineEdit, QComboBox, QSpinBox { min-height: 32px; padding: 0 9px; border: 1px solid; border-radius: 6px; }
+QSpinBox { padding-right: 26px; }
+QSpinBox::up-button, QSpinBox::down-button { subcontrol-origin: border; width: 26px; border: 0; }
+QSpinBox::up-button { subcontrol-position: top right; }
+QSpinBox::down-button { subcontrol-position: bottom right; }
+QSpinBox::up-arrow { image: url(:/resource/chevron-up.svg); width: 12px; height: 12px; }
+QSpinBox::down-arrow { image: url(:/resource/chevron-down.svg); width: 12px; height: 12px; }
+QTextEdit { border: 1px solid; border-radius: 6px; padding: 8px; }
+QDialogButtonBox QPushButton { min-width: 54px; }
+QComboBox { padding-right: 26px; }
+QComboBox::drop-down { subcontrol-origin: padding; width: 26px; border: 0; }
+QComboBox::down-arrow { image: url(:/resource/chevron-down.svg); width: 12px; height: 12px; }
+QComboBox QAbstractItemView { padding: 4px; border: 1px solid; outline: 0; }
+QCheckBox, QRadioButton { spacing: 7px; min-height: 25px; }
+QListWidget, QTableWidget { border: 1px solid; border-radius: 6px; padding: 2px; }
+QGroupBox { border: 1px solid; margin-top: 12px; border-radius: 8px; padding: 12px 8px 6px; }
+QGroupBox::title { subcontrol-origin: margin; left: 14px; padding: 0 5px; font-weight: 600; }
+QTabWidget::pane { border: 0; border-top: 1px solid; top: -1px; }
+QTabBar::tab { padding: 9px 14px; border-bottom: 2px solid transparent; }
+QTabBar::tab:selected { font-weight: 600; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
 QScrollBar::handle:vertical { border-radius: 3px; min-height: 24px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; height: 0; }
-
-#deviceTrustDialog QLabel, #deviceTrustDialog QLineEdit, #deviceTrustDialog QTableWidget,
-#deviceTrustDialog QHeaderView, #deviceTrustDialog QPushButton { font-size: 10.5pt; }
-#deviceTrustDialog #deviceTrustTitle { font-size: 15pt; font-weight: 650; }
-#deviceTrustDialog QPushButton { border: 1px solid; border-radius: 6px; padding: 0 10px; }
-#deviceTrustTable { border: 1px solid; border-radius: 6px; }
-#deviceTrustTable QHeaderView::section { border: 0; border-bottom: 1px solid; padding: 5px 6px; }
-#deviceTrustIdentifier { border: 1px solid; border-radius: 5px; padding: 5px 6px; }
+#profileSidebar { border-right: 1px solid; }
+#applicationNameLabel { font-size: 12.75pt; font-weight: 600; }
+#versionLabel, #profileCountLabel, #profileFilterHint, #logCount,
+#modeTitle, #authTitle, #httpTitle, #socksTitle { font-size: 9pt; }
+#profileSectionLabel, #logTitleLabel { font-size: 11.25pt; font-weight: 600; }
+#profileSectionLabel, #profileCountLabel { padding-top: 9px; }
+#profileNameLabel { font-size: 19.5pt; font-weight: 600; }
+#profileDetailLabel { font-size: 10.5pt; padding-top: 5px; }
+#endpointLabel { font-size: 10.5pt; }
+#profileList { border: 0; padding: 0; outline: 0; background: transparent; }
+#profileSearch, #logSearch { padding-left: 1px; }
+#resetFilters, #startupClearSelection { min-height: 18px; font-size: 9pt; padding: 0 3px; }
+#statusTitleLabel, #modeValue, #authValue { font-size: 10.5pt; font-weight: 600; }
+#statusIndicator { border-radius: 4px; }
+#statusDetailLabel { min-height: 21px; }
+#networkSummary { border-radius: 8px; }
+#socksCopy, #httpCopy { min-height: 23px; padding: 0; font-size: 10.5pt; text-align: left; }
+#authValue, #modeValue { min-height: 25px; }
+#pushButton1, #pushButton2, #resourcePageButton, #manageTrustedDevicesButton,
+#settingPushButton, #profileActionsButton { padding: 0 9px; min-height: 36px; }
+#pushButton1 { padding: 0 14px; font-weight: 600; }
+#profileActionsButton { padding-right: 22px; }
+#profileActionsButton::menu-indicator { subcontrol-position: right center; right: 7px; }
+#guidePushButton, #newProfilePushButton { padding: 0 6px; }
+#controlDivider { min-height: 1px; max-height: 1px; border: 0; }
+#openLogPushButton, #copyLogPushButton, #clearLogPushButton { min-height: 28px; padding: 0 8px; }
+#copyLogPushButton { min-width: 40px; }
+#logSearch { min-height: 28px; max-width: 174px; }
+#logPlainTextEdit { font-size: 10.5pt; border: 1px solid; border-radius: 7px; padding: 10px; }
+#aboutTitleLabel, #deviceTrustTitle, #dialogHeading { font-size: 15pt; font-weight: 600; }
+#aboutCreditsLabel { font-weight: 600; }
+#ssoStatusTitle { font-size: 13.5pt; font-weight: 600; }
+#startupProfilesList::item, #authInfoListWidget::item { border-radius: 4px; padding: 6px; }
+#deviceTrustTable QHeaderView::section { border: 0; border-bottom: 1px solid; padding: 6px; }
+#deviceTrustTable::item { padding: 4px 6px; }
+#settingsFeedback { font-size: 9pt; }

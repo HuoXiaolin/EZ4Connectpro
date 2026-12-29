@@ -21,6 +21,7 @@
 #include <QVBoxLayout>
 
 #include "presentation/dialogs/authinfowindow/authinfowindow.h"
+#include "presentation/dialogs/gatewayinput.h"
 
 namespace
 {
@@ -44,18 +45,19 @@ ConfigurationGuideDialog::ConfigurationGuideDialog(
 {
     setWindowTitle("配置引导");
     setWindowModality(Qt::WindowModal);
-    setMinimumSize(520, 340);
+    setMinimumSize(540, 380);
 
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(22, 20, 22, 18);
+    layout->setSpacing(9);
 
     stepLabel = new QLabel(this);
+    stepLabel->setObjectName("guideStep");
     titleLabel = new QLabel(this);
-    QFont titleFont = titleLabel->font();
-    titleFont.setPointSize(titleFont.pointSize() + 4);
-    titleFont.setBold(true);
-    titleLabel->setFont(titleFont);
+    titleLabel->setObjectName("dialogHeading");
 
     descriptionLabel = new QLabel(this);
+    descriptionLabel->setObjectName("dialogCaption");
     descriptionLabel->setWordWrap(true);
 
     layout->addWidget(stepLabel);
@@ -69,12 +71,18 @@ ConfigurationGuideDialog::ConfigurationGuideDialog(
     pages->addWidget(createCredentialsPage());
     layout->addWidget(pages, 1);
 
-    auto *buttonBox = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
-    backButton = buttonBox->addButton("上一步", QDialogButtonBox::ActionRole);
-    nextButton = buttonBox->addButton("下一步", QDialogButtonBox::AcceptRole);
-    layout->addWidget(buttonBox);
-
-    connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    auto *navigation = new QHBoxLayout;
+    auto *cancel = new QPushButton("取消", this);
+    backButton = new QPushButton("上一步", this);
+    nextButton = new QPushButton("下一步", this);
+    nextButton->setObjectName("primaryAction");
+    nextButton->setDefault(true);
+    navigation->addWidget(cancel);
+    navigation->addStretch();
+    navigation->addWidget(backButton);
+    navigation->addWidget(nextButton);
+    layout->addLayout(navigation);
+    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(backButton, &QPushButton::clicked, this, &ConfigurationGuideDialog::goBack);
     connect(nextButton, &QPushButton::clicked, this, &ConfigurationGuideDialog::goNext);
     connect(
@@ -280,6 +288,7 @@ QWidget *ConfigurationGuideDialog::createAuthenticationPage()
     );
     atrustInfo->setWordWrap(true);
     selectedAuthenticationLabel = new QLabel(atrustPage);
+    selectedAuthenticationLabel->setTextFormat(Qt::PlainText);
     selectedAuthenticationLabel->setWordWrap(true);
     fetchAuthenticationButton = new QPushButton("获取认证方式", atrustPage);
     atrustLayout->addWidget(atrustInfo);
@@ -625,9 +634,10 @@ bool ConfigurationGuideDialog::validateCurrentPage()
 {
     if (pages->currentIndex() == 1)
     {
-        if (serverAddressLineEdit->text().trimmed().isEmpty())
+        if (!normalizeGateway(serverAddressLineEdit, serverPortSpinBox))
         {
-            QMessageBox::warning(this, "服务器地址无效", "服务器地址不能为空。");
+            QMessageBox::warning(this, "网关地址无效", "请填写网关域名或 IP 地址，去掉登录路径和查询参数。");
+            serverAddressLineEdit->setFocus();
             return false;
         }
     }
@@ -702,7 +712,14 @@ void ConfigurationGuideDialog::updateNavigation()
     );
     titleLabel->setText(titles.value(pageIndex));
     descriptionLabel->setText(descriptions.value(pageIndex));
-    backButton->setEnabled(pageIndex > 0);
+    backButton->setVisible(pageIndex > 0);
+    if (pageIndex == 1) serverAddressLineEdit->setFocus();
+    if (pageIndex == 3 && atrustRadioButton->isChecked()
+        && (selectedAuthType == "cas" || selectedAuthType == "httpsOauth2"))
+    {
+        titleLabel->setText("确认网页登录");
+        descriptionLabel->setText(serverAddressLineEdit->text() + " · " + authenticationMethodName(selectedAuthType));
+    }
     nextButton->setText(
         pageIndex == pages->count() - 1 ? "保存" : "下一步"
     );

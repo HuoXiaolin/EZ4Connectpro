@@ -9,11 +9,16 @@
 #include <QNetworkProxy>
 #include <QStyleHints>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
 #include <QLabel>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QScrollBar>
 #include <QMenu>
 #include <QProcess>
 #include <QTableWidget>
@@ -23,6 +28,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <cstdio>
@@ -99,7 +105,38 @@ int main(int argc, char **argv)
     ResourceUrlProbe resourceUrls;
     const bool temporaryPortal = scenario == "manual-portal-temporary";
     const bool manualPortal = scenario == "manual-portal" || temporaryPortal;
-    const bool testResourcePage = scenario == "resources" || manualPortal;
+    const bool slowPage = scenario == "sso-slow";
+    const bool interactive = scenario == "sso-interactive" || slowPage;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    if (slowPage) app.styleHints()->setColorScheme(Qt::ColorScheme::Dark);
+#endif
+    const bool loginTest = scenario == "sso-retry" || interactive;
+    const bool testResourcePage = scenario == "resources" || manualPortal || loginTest;
+    QTcpServer login;
+    int requests = 0;
+    if (loginTest)
+    {
+        qputenv("EZ4_QA_SSO_PROMPT", "1");
+        login.setProxy(QNetworkProxy::NoProxy);
+        if (!login.listen(QHostAddress::LocalHost)) return 2;
+        QObject::connect(&login, &QTcpServer::newConnection, &login, [&]()
+        {
+            auto *client = login.nextPendingConnection();
+            QObject::connect(client, &QTcpSocket::disconnected, client, &QObject::deleteLater);
+            QObject::connect(client, &QTcpSocket::readyRead, client, [&, client, bytes = QByteArray{}]() mutable
+            {
+                bytes += client->readAll();
+                if (!bytes.contains("\r\n\r\n")) return;
+                if (bytes.startsWith("GET /login ")) ++requests;
+                QTimer::singleShot(slowPage ? 9500 : 0, client, [client]()
+                {
+                    client->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n"
+                                  "<!doctype html><title>EZ4 login fixture</title><form><input></form>");
+                    client->disconnectFromHost();
+                });
+            });
+        });
+    }
     if (testResourcePage)
     {
         QDesktopServices::setUrlHandler("http", &resourceUrls, "open");
@@ -125,8 +162,9 @@ int main(int argc, char **argv)
         settings.setValue("Profile/DisplayName", QStringList{"办公线路", "备用线路", "手动线路", "测试线路"}[index]);
         settings.setValue("ZJUConnect/Protocol", "atrust");
         if (testResourcePage) settings.setValue(ApplicationConstants::SsoBrowserModeKey, temporaryPortal ? "temporary" : "system");
-        settings.setValue("ZJUConnect/AuthType", manualPortal ? "cas" : "psw");
-        settings.setValue("ZJUConnect/ServerAddress", manualPortal ? "127.0.0.1" : "office.example");
+        settings.setValue("ZJUConnect/AuthType", manualPortal || loginTest ? "cas" : "psw");
+        settings.setValue("ZJUConnect/ServerAddress", manualPortal || loginTest ? "127.0.0.1" : "office.example");
+        if (loginTest) settings.setValue("ZJUConnect/LoginURL", QString("http://127.0.0.1:%1/login").arg(login.serverPort()));
         settings.setValue("ZJUConnect/ServerPort", 443);
         settings.setValue("ZJUConnect/TunEnabled", index == 0 && (scenario == "elevate" || scenario == "denied"));
         const int bindIndex = scenario == "conflict" && index == 1 ? 0 : index * 2;
@@ -134,14 +172,35 @@ int main(int argc, char **argv)
         settings.setValue("ZJUConnect/HTTPPort", ports[bindIndex + 1].serverPort());
         settings.setValue("Credential/Username", "fixture");
         settings.setValue("Credential/Password", "Zml4dHVyZQ==");
+        if (scenario == "workspace")
+        {
+            settings.setValue("Profile/DisplayName", QStringList{"办公线路", "研发中心", "园区内网",
+                "联合实验室 · 工程技术中心跨园区协作专用测试网络长线路名称显示与滚动位置检查"}[index]);
+            settings.setValue("ZJUConnect/ServerAddress", QStringList{"office.example", "dev.example",
+                "campus.example", "lab.example"}[index]);
+            settings.setValue("ZJUConnect/Protocol", index == 1 ? "easyconnect" : "atrust");
+            settings.setValue("ZJUConnect/AuthType", "cas");
+            settings.setValue("ZJUConnect/TunEnabled", index == 2);
+            settings.setValue("Common/AutoIntranetRoutes", true);
+            settings.setValue("ZJUConnect/DNSAuto", true);
+            settings.setValue("ZJUConnect/SOCKS5Port", 11080 + index * 2);
+            settings.setValue("ZJUConnect/HTTPPort", 11081 + index * 2);
+        }
     }
     for (auto &port : ports) port.close();
     QStringList selected{QString{}, "office", "missing"};
     if (scenario == "empty") selected.clear();
+    if (scenario == "resources") selected.removeAll("missing");
     if (scenario == "conflict") selected << "lab";
     if (scenario == "ui" || scenario == "signature") selected = QStringList{QString{}};
+    if (scenario == "first-use")
+    {
+        QSettings fresh(storage.profilePath({}), QSettings::IniFormat);
+        fresh.clear();
+        fresh.sync();
+    }
     if (!storage.saveStartupOptions({scenario != "disabled", true, selected})
-        || !storage.setActiveProfile("manual")) return 2;
+        || !storage.setActiveProfile(scenario == "first-use" ? "" : "manual")) return 2;
     ApplicationLogger logger;
     ApplicationLogFile logfile(directory.filePath("test.log"));
     MainWindow window(&logger, &logfile);
@@ -154,6 +213,10 @@ int main(int argc, char **argv)
         return runtime && runtime->session->isHttpProxyReady();
     };
     bool verified = false;
+    int loginStep = 0;
+    bool slowNotice = false;
+    qint64 loginPid = 0;
+    if (loginTest) QTimer::singleShot(0, window.findChild<QPushButton *>("pushButton1"), &QPushButton::click);
     if (manualPortal)
     {
         QFile cache(ApplicationPaths::clientDataFile("manual", true));
@@ -193,7 +256,94 @@ int main(int argc, char **argv)
             if (!coordinator->hasActiveConnections()) app.quit();
             return;
         }
-        if (scenario == "ui" || scenario == "elevate") return;
+        if (scenario == "first-use")
+        {
+            auto *start = window.findChild<QPushButton *>("pushButton1");
+            if (QApplication::activeModalWidget() || !start || start->text() != "配置网关"
+                || coordinator->hasActiveConnections()) qFatal("Fresh profile started without setup");
+            start->click();
+            auto *editor = window.findChild<SettingWindow *>();
+            if (!editor || !editor->findChild<QLineEdit *>("serverAddressLineEdit")->text().isEmpty())
+                qFatal("User was given an unrelated gateway");
+            editor->reject();
+            verified = true;
+            return;
+        }
+        if (scenario == "ui" || scenario == "workspace" || scenario == "elevate") return;
+        if (loginTest)
+        {
+            auto *dialog = window.findChild<QDialog *>("browserLoginDialog");
+            if (!dialog || !dialog->isVisible()) return;
+            auto *mode = dialog->findChild<QComboBox *>("ssoBrowserMode");
+            auto *title = dialog->findChild<QLabel *>("ssoStatusTitle");
+            auto *retry = dialog->findChild<QPushButton *>("ssoRetry");
+            auto *show = dialog->findChild<QPushButton *>("ssoShowPage");
+            auto *cancel = dialog->findChild<QPushButton *>("ssoCancel");
+            auto *resume = window.findChild<QPushButton *>("resourcePageButton");
+            auto *runtime = coordinator->connectionFor(storage.profilePath("manual"));
+            auto *core = runtime->session->findChild<QProcess *>();
+            auto *bridge = runtime->findChild<BrowserSsoSession *>();
+            auto *browser = runtime->findChild<TemporaryBrowserSsoSession *>();
+            if (!mode || !title || !retry || !show || !cancel || !resume || !core || !bridge || !browser
+                || !core->processId() || (loginPid && loginPid != core->processId())
+                || !resume->isEnabled() || resume->text() != "继续认证"
+                || !window.findChild<QLabel *>("statusDetailLabel")->text().startsWith(title->text()))
+                qFatal("Missing login controls, mismatched status or restarted VPN core");
+            const auto capture = [&](const QString &stage)
+            {
+                const QString prefix = qEnvironmentVariable("EZ4_LOGIN_CAPTURE");
+                if (!prefix.isEmpty() && !dialog->grab().save(prefix + "-" + stage + ".png"))
+                    qFatal("Could not capture login UI");
+            };
+            if (!loginStep)
+            {
+                loginPid = core->processId();
+                const auto entry = bridge->entryUrl();
+                if (entry.isEmpty() || resourceUrls.count != 1 || show->isVisible()) qFatal("System login did not start");
+                capture("system");
+                dialog->hide();
+                resume->click();
+                if (!dialog->isVisible() || resourceUrls.count != 1) qFatal("Resume restarted login");
+                if (!QMetaObject::invokeMethod(bridge, "handleTimeout") || !bridge->entryUrl().isEmpty()
+                    || !title->text().contains("未完成")) qFatal("Timeout did not offer recovery");
+                capture("failed");
+                retry->click();
+                if (resourceUrls.count != 2 || bridge->entryUrl().isEmpty() || bridge->entryUrl() == entry)
+                    qFatal("Retry did not replace the expired link");
+                if (interactive)
+                {
+                    if (mode->count() < 2 || mode->itemData(0).toString().isEmpty()) qFatal("No temporary browser");
+                    mode->setCurrentIndex(0);
+                    if (!bridge->entryUrl().isEmpty() || !browser->isActive()) qFatal("Switch did not replace the bridge");
+                    capture("starting");
+                    ++loginStep;
+                    return;
+                }
+            }
+            else if (loginStep == 1)
+            {
+                if (!slowNotice && title->text().contains("加载较慢"))
+                {
+                    if (!show->isVisible()) qFatal("Slow login hid the page action");
+                    slowNotice = true;
+                    capture("slow");
+                }
+                if (!title->text().contains("完成认证")) return;
+                if (!show->isVisible() || requests != 1 || slowNotice != slowPage) qFatal("Login page not ready");
+                capture("waiting");
+                show->click();
+                ++loginStep;
+                return;
+            }
+            else if (loginStep < 10) { ++loginStep; return; }
+            else if (requests != 1 || !browser->isActive()) qFatal("Showing the page restarted login");
+            cancel->click();
+            if (!bridge->entryUrl().isEmpty() || browser->isActive() || !runtime->auth->ssoStatus().isEmpty()
+                || resume->isEnabled() || runtime->settings->value(ApplicationConstants::SsoBrowserModeKey) != "system")
+                qFatal("Cancellation leaked a session or overwrote the user's preference");
+            verified = true;
+            return;
+        }
         if (manualPortal)
         {
             if (!ready("manual")) return;
@@ -338,7 +488,13 @@ int main(int argc, char **argv)
             for(auto *entry:button->menu()->actions())if(!entry->isSeparator() && (entry->isEnabled() || entry->text().contains("授信")))qFatal("Destructive action enabled or device manager still hidden in menu");
             QFile cache(ApplicationPaths::clientDataFile("office",true));
             if(!cache.open(QIODevice::WriteOnly|QIODevice::Truncate))qFatal("Could not write mock device data");
-            cache.write(R"({"selfId":"this-computer","deviceTrusted":false,"currentTrustDeviceCount":2,"trustDeviceConfig":{"enable":true,"enableSelfBind":1,"limit":2},"data":[{"id":"retired-desktop","deviceName":"Retired desktop"},{"id":"travel-notebook","deviceName":"Retained notebook"}]})");cache.close();
+            cache.write(R"({"selfId":"this-computer","deviceTrusted":false,"currentTrustDeviceCount":2,
+                "trustDeviceConfig":{"enable":true,"enableSelfBind":1,"limit":2},"data":[
+                {"id":"retired-desktop","deviceName":"Office-PC","os":"Windows","osVersion":"10 x64",
+                "lastLoginTime":"2026-11-16 09:40:14","lastLoginIp":"192.0.2.16","onlineStatus":false},
+                {"id":"travel-notebook","deviceName":"Mobile-Notebook","os":"Windows","osVersion":"11 x64",
+                "lastLoginTime":"2026-12-22 14:28:32","lastLoginIp":"192.0.2.23","onlineStatus":false}]})");
+            cache.close();
             QList<QPair<QProcess *,qint64>> cores;
             for(const auto &id: {QString{},QString("office")}) {
                 auto *core=coordinator->connectionFor(storage.profilePath(id))->session->findChild<QProcess *>();
@@ -353,6 +509,8 @@ int main(int argc, char **argv)
                 auto *status=dialog->findChild<QLabel *>("deviceTrustStatus");
                 if(phase==0 && table && table->rowCount()==2) {
                     phase=1;table->selectRow(0);
+                    const QString capture = qEnvironmentVariable("EZ4_DEVICE_CAPTURE");
+                    if (!capture.isEmpty() && !dialog->grab().save(capture)) qFatal("Device capture failed");
                     QTimer::singleShot(0,dialog,[dialog]{auto *confirm=dialog->findChild<QMessageBox *>("deviceTrustConfirmation");if(!confirm)qFatal("Connected replacement confirmation missing");confirm->button(QMessageBox::Yes)->click();});
                     dialog->findChild<QPushButton *>("deviceTrustUnbind")->click();
                 } else if(phase==1 && status && status->text().contains("换绑已完成")) {
@@ -392,6 +550,153 @@ int main(int argc, char **argv)
         }
         coordinator->stopConnections();
     });
+    if (scenario == "workspace")
+    {
+        QTimer::singleShot(50, [&]()
+        {
+            const auto capture = [&](QWidget *widget, const QString &name) {
+                app.processEvents();
+                const QString prefix = qEnvironmentVariable("EZ4_UI_CAPTURE");
+                if (!prefix.isEmpty() && !widget->grab().save(prefix + "-" + name + ".png")) qFatal("UI capture failed");
+            };
+            const auto key = [](QWidget *target, int code) {
+                QKeyEvent down(QEvent::KeyPress, code, Qt::NoModifier);
+                QApplication::sendEvent(target, &down);
+                QKeyEvent up(QEvent::KeyRelease, code, Qt::NoModifier);
+                QApplication::sendEvent(target, &up);
+                QApplication::processEvents();
+            };
+            auto *list = window.findChild<QListWidget *>("profileList");
+            auto *search = window.findChild<QLineEdit *>("profileSearch");
+            auto *operate = window.findChild<QPushButton *>("pushButton1");
+            auto *edit = window.findChild<QPushButton *>("settingPushButton");
+            if (list->count() != 4 || !list->currentItem() || !operate->isEnabled()) qFatal("Workspace selection missing");
+            capture(&window, "idle");
+            search->setText("dev.example");
+            if (list->count() != 1 || operate->isEnabled() || edit->isEnabled()) qFatal("Actions target a filtered-out line");
+            key(search, Qt::Key_Return);
+            if (storage.activeProfile() != "office" || !operate->isEnabled()) qFatal("Search selection failed");
+            search->setText("no.such.line");
+            if (list->count() || !window.findChild<QPushButton *>("resetFilters")->isVisible()) qFatal("No results cannot be reset");
+            window.findChild<QPushButton *>("resetFilters")->click();
+            key(list, Qt::Key_Home);
+            if (storage.activeProfile() != "") qFatal("Keyboard selection did not activate first line");
+            key(list, Qt::Key_Down);
+            if (storage.activeProfile() != list->currentItem()->data(Qt::UserRole).toString()) qFatal("Keyboard selection diverged");
+            window.resize(window.minimumSize());
+            capture(&window, "compact");
+            if (window.width() > 960) qFatal("Long line name expanded window");
+            search->setText("campus");
+            key(search, Qt::Key_Return);
+            window.findChild<QPushButton *>("resetFilters")->click();
+            window.resize(1060, 680);
+            auto *logSearch = window.findChild<QLineEdit *>("logSearch");
+            auto *log = window.findChild<QPlainTextEdit *>("logPlainTextEdit");
+            logSearch->setText("alpha");
+            logger.appendCoreOutput("[alpha] Connected\n[beta] Testing");
+            if (log->blockCount() != 1 || !log->toPlainText().contains("alpha")) qFatal("Live filter mismatch");
+            logSearch->clear();
+            if (!log->toPlainText().contains("beta")) qFatal("Hidden log entry lost");
+            window.findChild<QPushButton *>("clearLogPushButton")->click();
+            if (!log->toPlainText().isEmpty()) qFatal("Could not clear log view");
+            edit->click();
+            app.processEvents();
+            auto *dialog = window.findChild<SettingWindow *>();
+            if (!dialog || !dialog->isVisible()) qFatal("Editor missing");
+            auto *tabs = dialog->findChild<QTabWidget *>();
+            auto *buttons = dialog->findChild<QDialogButtonBox *>();
+            auto *tun = dialog->findChild<QCheckBox *>("tunCheckBox");
+            auto *browser = dialog->findChild<QComboBox *>("ssoBrowserModeCombo");
+            if (!tun->isChecked() || !browser->isVisible() || dialog->findChild<QLineEdit *>("usernameLineEdit")->isVisible())
+                qFatal("Wrong initial controls for CAS");
+            capture(dialog, "login");
+            dialog->findChild<QRadioButton *>("smsCheckCodeRadioButton")->click();
+            if (browser->isVisible() || !dialog->findChild<QLineEdit *>("phoneNumberLineEdit")->isVisible()) qFatal("SMS controls missing");
+            dialog->findChild<QRadioButton *>("easyconnectRadioButton")->click();
+            if (!dialog->findChild<QLineEdit *>("certFileLineEdit")->isVisible() || browser->isVisible()) qFatal("EasyConnect controls missing");
+            capture(dialog, "easy");
+            dialog->findChild<QRadioButton *>("atrustRadioButton")->click();
+            dialog->findChild<QRadioButton *>("casRadioButton")->click();
+            for (int i = 1; i < tabs->count(); ++i)
+            {
+                tabs->setCurrentIndex(i);
+                capture(dialog, "tab" + QString::number(i));
+                if (i == 3)
+                {
+                    dialog->findChild<QPushButton *>("portForwardingPushButton")->click();
+                    auto *extra = dialog->findChild<ExtraSettingWindow *>();
+                    if (!extra || !extra->isVisible()) qFatal("Missing advanced editor");
+                    capture(extra, "extra");
+                    extra->reject();
+                }
+            }
+            auto *http = dialog->findChild<QSpinBox *>("httpPortSpinBox");
+            http->setValue(dialog->findChild<QSpinBox *>("socks5PortSpinBox")->value());
+            buttons->button(QDialogButtonBox::Ok)->click();
+            if (!dialog->isVisible() || !http->isVisible() || dialog->findChild<QLabel *>("settingsFeedback")->text().isEmpty())
+                qFatal("Conflicting ports were not caught in the editor");
+            capture(dialog, "error");
+            http->setValue(11203);
+            tun->click();
+            if (dialog->findChild<QCheckBox *>("autoIntranetRoutesCheckBox")->isEnabled()) qFatal("Inactive route switch enabled");
+            buttons->button(QDialogButtonBox::Cancel)->click();
+            QSettings stored(storage.profilePath("manual"), QSettings::IniFormat);
+            if (stored.value("ZJUConnect/HTTPPort").toInt() == 11203 || !tunEnabled(stored)) qFatal("Cancel persisted changes");
+            QTimer::singleShot(30, [&]() {
+                auto *wizard = QApplication::activeModalWidget();
+                if (!wizard) qFatal("Guide did not open");
+                capture(wizard, "guide");
+                wizard->close();
+            });
+            window.findChild<QPushButton *>("guidePushButton")->click();
+            QTimer::singleShot(30, [&]() {
+                auto *creation = QApplication::activeModalWidget();
+                auto *name = creation->findChild<QLineEdit *>("vpnProfileNameEdit");
+                auto *host = creation->findChild<QLineEdit *>("vpnGatewayEdit");
+                auto *save = creation->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save);
+                name->setText("办公线路");
+                host->setText("https://vpn.example:8443/");
+                save->click();
+                if (!creation->isVisible()) qFatal("Duplicate name accepted");
+                name->setText("移动办公");
+                host->setText("https://vpn.example:8443/path?invalid");
+                save->click();
+                if (!creation->isVisible()) qFatal("Login URL accepted as gateway");
+                host->setText("https://vpn.example:8443/");
+                creation->findChild<QComboBox *>("vpnRouting")->setCurrentIndex(1);
+                creation->findChild<QLineEdit *>("vpnLoginDomain")->setText("CAS");
+                creation->findChild<QLineEdit *>("vpnLoginDomain")->setFocus();
+                capture(creation, "new");
+                save->click();
+            });
+            window.findChild<QPushButton *>("newProfilePushButton")->click();
+            QSettings added(storage.profilePath(storage.activeProfile()), QSettings::IniFormat);
+            if (list->count() != 5 || tunEnabled(added) || added.value("ZJUConnect/LoginDomain") != "CAS"
+                || added.value("ZJUConnect/ServerAddress") != "vpn.example" || added.value("ZJUConnect/ServerPort").toInt() != 8443)
+                qFatal("Created profile not activated or missing fields");
+            app.styleHints()->setColorScheme(Qt::ColorScheme::Dark);
+            capture(&window, "dark");
+            edit->click();
+            app.processEvents();
+            auto *editor = qobject_cast<SettingWindow *>(QApplication::activeModalWidget());
+            if (!editor) qFatal("New profile could not be edited");
+            editor->resize(editor->minimumSize());
+            capture(editor, "edit-dark");
+            editor->findChild<QCheckBox *>("tunCheckBox")->click();
+            editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Apply)->click();
+            if (!tunEnabled(added)) qFatal("Applied settings not saved");
+            editor->findChild<QRadioButton *>("easyconnectRadioButton")->click();
+            editor->findChild<QLineEdit *>("certFileLineEdit")->setText("example.pfx");
+            editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Apply)->click();
+            if (added.value("ZJUConnect/EasyConnectAuthType") != "certificate") qFatal("Certificate option not applied");
+            editor->findChild<QLineEdit *>("certFileLineEdit")->clear();
+            editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Apply)->click();
+            if (added.value("ZJUConnect/EasyConnectAuthType") != "password") qFatal("Prompt-on-connect was lost");
+            editor->reject();
+            if (coordinator->hasActiveConnections() || registrationWrites) qFatal("Workspace edits started unrelated work");
+            verified = true;
+        });
+    }
     if (scenario == "ui")
     {
         QTimer::singleShot(0, [&]()
@@ -419,7 +724,7 @@ int main(int argc, char **argv)
             verified = true;
         });
     }
-    QTimer::singleShot(10000, [&]() { qFatal("Startup scenario timed out: %s", qPrintable(scenario)); });
+    QTimer::singleShot(slowPage ? 22000 : 10000, [&]() { qFatal("Startup scenario timed out: %s", qPrintable(scenario)); });
     poll.start();
     const int result = app.exec();
     if (scenario == "shutdown" && (cleanShutdowns != 2 || coordinator->hasActiveConnections()))

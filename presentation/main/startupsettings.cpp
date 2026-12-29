@@ -15,6 +15,7 @@
 #include "infrastructure/platform/autostart.h"
 #include "infrastructure/platform/privileges.h"
 #include "infrastructure/settings/profilemanager.h"
+#include "presentation/presentationhelpers.h"
 
 void MainWindow::showStartupSettings()
 {
@@ -31,6 +32,9 @@ void MainWindow::showStartupSettings()
     layout->setContentsMargins(22, 20, 22, 16);
     layout->setSpacing(10);
 
+    auto *title = new QLabel("启动设置", &dialog);
+    title->setObjectName("dialogHeading");
+    layout->addWidget(title);
     auto *enabled = new QCheckBox("登录系统后启动 EZ4Connectpro", &dialog);
     enabled->setObjectName("startupEnabledCheckBox");
     enabled->setChecked(saved.enabled);
@@ -40,7 +44,13 @@ void MainWindow::showStartupSettings()
     silent->setChecked(saved.silent);
     layout->addWidget(silent);
 
-    layout->addWidget(new QLabel("开机自动连接（可多选）", &dialog));
+    auto *selectionBar = new QHBoxLayout;
+    selectionBar->addWidget(new QLabel("自动连接的线路", &dialog), 1);
+    auto *clearSelection = new QPushButton("全部取消", &dialog);
+    clearSelection->setObjectName("startupClearSelection");
+    clearSelection->setAutoDefault(false);
+    selectionBar->addWidget(clearSelection);
+    layout->addLayout(selectionBar);
     auto *profiles = new QListWidget(&dialog);
     profiles->setObjectName("startupProfilesList");
     profiles->setAccessibleName("开机自动连接线路");
@@ -52,7 +62,7 @@ void MainWindow::showStartupSettings()
         {
             continue;
         }
-        auto *item = new QListWidgetItem(line.name + " · " + line.protocolName(), profiles);
+        auto *item = new QListWidgetItem(line.name + " · " + line.protocolName() + " · " + line.server, profiles);
         item->setData(Qt::UserRole, line.id);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(saved.profileIds.contains(line.id) ? Qt::Checked : Qt::Unchecked);
@@ -70,19 +80,27 @@ void MainWindow::showStartupSettings()
         item->setToolTip("此线路已删除或尚未配置有效网关，可取消勾选。");
         item->setSizeHint(QSize(0, 32));
     }
-    profiles->setMinimumHeight(130);
-    profiles->setMaximumHeight(230);
+    profiles->setMinimumHeight(112);
+    profiles->setMaximumHeight(qBound(112, 32 * profiles->count() + 10, 194));
+    profiles->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    profiles->setTextElideMode(Qt::ElideRight);
+    connect(clearSelection, &QPushButton::clicked, &dialog, [profiles]() {
+        for (int i = 0; i < profiles->count(); ++i) profiles->item(i)->setCheckState(Qt::Unchecked);
+    });
     layout->addWidget(profiles);
     auto *selectionHint = new QLabel(&dialog);
     selectionHint->setObjectName("startupSelectionHint");
-    const auto updateSelectionHint = [profiles, selectionHint]()
+    const auto updateSelectionHint = [profiles, selectionHint, clearSelection, enabled]()
     {
         int count = 0;
         for (int i = 0; i < profiles->count(); ++i)
         {
             count += profiles->item(i)->checkState() == Qt::Checked;
         }
-        selectionHint->setText(count ? QString("已选择 %1 条线路").arg(count) : "不勾选线路时，仅启动软件。");
+        clearSelection->setEnabled(count && enabled->isChecked());
+        if (!enabled->isChecked()) selectionHint->setText("已关闭开机启动，保留已选线路。");
+        else if (!profiles->count()) selectionHint->setText("请先在工作台配置网关，再选择自动连接的线路。");
+        else selectionHint->setText(count ? QString("已选择 %1 条线路").arg(count) : "不勾选线路时，仅启动软件。");
     };
     connect(profiles, &QListWidget::itemChanged, &dialog, updateSelectionHint);
     updateSelectionHint();
@@ -108,12 +126,14 @@ void MainWindow::showStartupSettings()
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dialog);
     auto *save = buttons->button(QDialogButtonBox::Save);
+    PresentationHelpers::markPrimary(save);
     buttons->button(QDialogButtonBox::Cancel)->setText("取消");
     layout->addWidget(buttons);
     const auto refresh = [=](bool checked)
     {
         silent->setEnabled(checked);
         profiles->setEnabled(checked);
+        updateSelectionHint();
         save->setText(checked && saved.enabled && registered != Status::Registered && registered != Status::Unknown
             ? "保存并修复" : "保存");
     };
@@ -151,7 +171,7 @@ void MainWindow::showStartupSettings()
         qInfo().noquote() << "已保存启动设置。";
         dialog.accept();
     });
-    dialog.setMinimumWidth(440);
+    dialog.setMinimumWidth(474);
     dialog.exec();
 }
 

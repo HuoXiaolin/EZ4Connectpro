@@ -43,10 +43,12 @@ set(SOURCE_FILES
     main.cpp
     presentation/main/mainwindow.cpp
     presentation/main/workspace.cpp
+    presentation/main/workspacecontrols.cpp
     presentation/main/startupsettings.cpp
     presentation/main/traycontroller.cpp
     presentation/main/mainwindowcoordinator.cpp
     presentation/coordinators/authdialogcoordinator.cpp
+    presentation/dialogs/browserlogindialog/browserlogindialog.cpp
     presentation/coordinators/connectionuicontroller.cpp
     application/applicationlogger.cpp
     application/commandlineoptions.cpp
@@ -95,7 +97,7 @@ set(SOURCE_FILES
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 
 # Ensure UI edits invalidate their consumers on the first incremental Ninja build.
-set_property(SOURCE presentation/main/mainwindow.cpp presentation/main/workspace.cpp APPEND
+set_property(SOURCE presentation/main/mainwindow.cpp presentation/main/workspace.cpp presentation/main/workspacecontrols.cpp APPEND
     PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/presentation/main/mainwindow.ui")
 
 if (NOT WIN32)
@@ -210,7 +212,7 @@ if(BUILD_TESTING)
             add_test(NAME startup_${scenario}_test COMMAND startupintegration_test --autostart --scenario ${scenario})
             set_tests_properties(startup_${scenario}_test PROPERTIES ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1")
         endforeach()
-        foreach(scenario manual ui manual-portal manual-portal-temporary)
+        foreach(scenario manual ui workspace first-use manual-portal manual-portal-temporary sso-retry)
             add_test(NAME startup_${scenario}_test COMMAND startupintegration_test --scenario ${scenario})
             set_tests_properties(startup_${scenario}_test PROPERTIES ENVIRONMENT "QT_FORCE_STDERR_LOGGING=1")
         endforeach()

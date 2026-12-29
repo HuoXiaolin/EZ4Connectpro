@@ -3,20 +3,17 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
-#include <QComboBox>
 #include <QDebug>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
-#include <QPushButton>
 #include <QSettings>
 #include <QUrlQuery>
 #include <QVBoxLayout>
@@ -27,6 +24,7 @@
 #include "infrastructure/browser/browserssosession.h"
 #include "infrastructure/browser/temporarybrowserssosession.h"
 #include "infrastructure/storage/applicationpaths.h"
+#include "presentation/dialogs/browserlogindialog/browserlogindialog.h"
 #include "presentation/dialogs/graphcaptchawindow/graphcaptchawindow.h"
 #include "presentation/dialogs/loginwindow/loginwindow.h"
 #include "presentation/dialogs/sudowindow/sudowindow.h"
@@ -331,6 +329,14 @@ void AuthDialogCoordinator::requestTotpCode()
     emit interactiveInputSubmitted(totp.toLocal8Bit() + "\n");
 }
 
+void AuthDialogCoordinator::showSsoLogin()
+{
+    if (!ssoLoginDialog || loginStatus.isEmpty()) return;
+    ssoLoginDialog->showNormal();
+    ssoLoginDialog->raise();
+    ssoLoginDialog->activateWindow();
+}
+
 void AuthDialogCoordinator::requestSsoLogin(const QString &coreLoginUrl)
 {
     if (settings == nullptr)
@@ -340,8 +346,7 @@ void AuthDialogCoordinator::requestSsoLogin(const QString &coreLoginUrl)
     }
     if (ssoLoginDialog != nullptr)
     {
-        ssoLoginDialog->raise();
-        ssoLoginDialog->activateWindow();
+        showSsoLogin();
         return;
     }
 
@@ -378,40 +383,31 @@ void AuthDialogCoordinator::requestSsoLogin(const QString &coreLoginUrl)
         ssoUrl = serverUrl.resolved(QUrl(ssoUrl)).toString();
     }
 
-    auto *dialog = new QDialog(parentWidget);
+    using Stage = BrowserLoginDialog::Stage;
+    auto *dialog = new BrowserLoginDialog(
+        settings->value(ApplicationConstants::SsoBrowserModeKey).toString() == "system", parentWidget);
     ssoLoginDialog = dialog;
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(dialogTitle("浏览器单点登录"));
-    dialog->setMinimumWidth(450);
-    auto *layout = new QVBoxLayout(dialog);
-    auto *mode = new QComboBox(dialog);
-    mode->setObjectName("ssoBrowserMode");
-    mode->addItem("临时浏览器配置", "temporary");
-    mode->addItem("系统默认浏览器", "system");
-    mode->setCurrentIndex(settings->value(ApplicationConstants::SsoBrowserModeKey).toString() == "system" ? 1 : 0);
-    auto *form = new QFormLayout;
-    form->addRow("登录浏览器", mode);
-    layout->addLayout(form);
-    auto *status = new QLabel(dialog);
-    status->setTextFormat(Qt::PlainText);
-    status->setWordWrap(true);
-    layout->addWidget(status);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, dialog);
-    auto *openAgain = buttons->addButton("重新打开", QDialogButtonBox::ActionRole);
-    auto *copyLink = buttons->addButton("复制登录链接", QDialogButtonBox::ActionRole);
-    auto *exportExtension = buttons->addButton("导出回传扩展", QDialogButtonBox::ActionRole);
-    buttons->button(QDialogButtonBox::Cancel)->setText("取消");
-    layout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     auto *browser = resourceBridge;
     auto *temporary = resourceBrowser;
+    connect(dialog, &BrowserLoginDialog::statusChanged, this, [this](const QString &status)
+    {
+        loginStatus = status;
+        emit ssoStatusChanged();
+    });
+    connect(dialog, &BrowserLoginDialog::showPageRequested, temporary, &TemporaryBrowserSsoSession::showLoginPage);
     connect(dialog, &QDialog::rejected, browser, &BrowserSsoSession::cancel);
     connect(dialog, &QDialog::rejected, temporary, &TemporaryBrowserSsoSession::cancel);
-    connect(dialog, &QDialog::finished, this, [this](int result)
+    connect(dialog, &QDialog::finished, this, [this, dialog, browser, temporary](int result)
     {
+        disconnect(browser, nullptr, dialog, nullptr);
+        disconnect(temporary, nullptr, dialog, nullptr);
         ssoLoginDialog.clear();
+        loginStatus.clear();
+        emit ssoStatusChanged();
         if (result == QDialog::Rejected)
         {
+            loginBrowser = LoginBrowser::None;
             emit interactiveInputCancelled();
         }
     });
@@ -423,62 +419,53 @@ void AuthDialogCoordinator::requestSsoLogin(const QString &coreLoginUrl)
     };
     connect(browser, &BrowserSsoSession::callbackReceived, dialog, complete);
     connect(temporary, &TemporaryBrowserSsoSession::callbackReceived, dialog, complete);
-    connect(browser, &BrowserSsoSession::failed, status, &QLabel::setText);
-    connect(temporary, &TemporaryBrowserSsoSession::failed, dialog, [dialog, status](const QString &message)
+    const auto failed = [dialog](const QString &message)
     {
-        status->setText(message);
-        dialog->show();
-    });
-    connect(temporary, &TemporaryBrowserSsoSession::restoringLogin, dialog, [dialog, status]()
-    {
-        status->setText("正在恢复本线路的登录记录。需要验证时会自动打开浏览器。");
-        dialog->hide();
-    });
-    connect(temporary, &TemporaryBrowserSsoSession::interactionRequired, dialog, [dialog, status]()
-    {
-        status->setText("正在打开临时浏览器。已有登录记录可用时会自动继续，需要验证时请在网页中完成。");
-        dialog->show();
-    });
+        qWarning().noquote() << "浏览器登录未完成" << message;
+        dialog->setStage(Stage::Failed, message);
+    };
+    connect(browser, &BrowserSsoSession::failed, dialog, failed);
+    connect(temporary, &TemporaryBrowserSsoSession::failed, dialog, failed);
+    connect(temporary, &TemporaryBrowserSsoSession::restoringLogin, dialog, &QDialog::hide);
+    connect(temporary, &TemporaryBrowserSsoSession::interactionRequired, dialog, [dialog]() { dialog->setStage(Stage::Starting); });
+    connect(temporary, &TemporaryBrowserSsoSession::openingLoginPage, dialog, [dialog]() { dialog->setStage(Stage::Opening); });
+    connect(temporary, &TemporaryBrowserSsoSession::loginPageReady, dialog, [dialog]() { dialog->setStage(Stage::Waiting); });
+    connect(temporary, &TemporaryBrowserSsoSession::loginPageSlow, dialog, [dialog]() { dialog->setStage(Stage::Slow); });
 
     const QUrl loginUrl = QUrl::fromUserInput(ssoUrl);
     const QString loginCache = ApplicationPaths::browserLoginDataFile(profileId);
     using LaunchMode = TemporaryBrowserSsoSession::LaunchMode;
-    const auto openLogin = [this, browser, temporary, dialog, mode, status, copyLink, exportExtension, loginUrl, serverUrl, loginCache](LaunchMode launch)
+    const auto openLogin = [this, browser, temporary, dialog, loginUrl, serverUrl, loginCache](LaunchMode launch)
     {
-        const bool system = mode->currentData().toString() == "system";
+        const bool system = dialog->useSystemBrowser();
         loginBrowser = system ? LoginBrowser::System : LoginBrowser::Temporary;
-        copyLink->setVisible(system);
-        exportExtension->setVisible(system);
         if (!system)
         {
             browser->cancel();
-            temporary->start(loginUrl, serverUrl, {}, loginCache, true, launch);
+            temporary->start(loginUrl, serverUrl, dialog->program(), loginCache, true, launch);
             return;
         }
         temporary->cancel();
-        dialog->show();
-        status->setText("请在系统默认浏览器的现有配置中完成登录。首次使用时加载回传扩展。");
+        dialog->setStage(Stage::System);
         const QUrl entry = browser->prepare(loginUrl, serverUrl, true);
         if (!entry.isEmpty() && !QDesktopServices::openUrl(entry))
         {
-            status->setText("无法打开系统默认浏览器。可以复制链接后手动打开。");
+            dialog->setStage(Stage::Failed, "无法打开系统默认浏览器。可以复制链接后手动打开。");
         }
     };
-    const auto openVisible = [openLogin]() { openLogin(LaunchMode::ShowWindow); };
-    connect(mode, &QComboBox::currentIndexChanged, dialog, openVisible);
-    connect(openAgain, &QPushButton::clicked, dialog, openVisible);
-    connect(copyLink, &QPushButton::clicked, dialog, [browser, status]()
+    connect(dialog, &BrowserLoginDialog::retryRequested, dialog, [openLogin]() { openLogin(LaunchMode::ShowWindow); });
+    connect(dialog, &BrowserLoginDialog::copyLinkRequested, dialog, [browser, dialog]()
     {
         const QUrl entry = browser->entryUrl();
         if (entry.isEmpty())
         {
-            status->setText("登录链接已失效，请点击「重新打开」。");
+            dialog->setHint("登录链接已失效，请点击「重新打开」。");
             return;
         }
         QApplication::clipboard()->setText(entry.toString(QUrl::FullyEncoded));
-        status->setText("登录链接已复制。请粘贴到已启用回传扩展的浏览器配置。");
+        dialog->setHint("登录链接已复制。请粘贴到已启用回传扩展的浏览器配置。");
     });
-    connect(exportExtension, &QPushButton::clicked, dialog, [dialog, status]()
+    connect(dialog, &BrowserLoginDialog::exportRequested, dialog, [dialog]()
     {
         const QString parent = QFileDialog::getExistingDirectory(dialog, "选择回传扩展的保存位置");
         if (parent.isEmpty())
@@ -488,11 +475,11 @@ void AuthDialogCoordinator::requestSsoLogin(const QString &coreLoginUrl)
         const QString path = BrowserSsoSession::exportExtension(parent);
         if (path.isEmpty())
         {
-            status->setText("无法导出回传扩展，请选择可写入的位置。");
+            dialog->setHint("无法导出回传扩展，请选择可写入的位置。");
             return;
         }
         QApplication::clipboard()->setText(path);
-        status->setText("扩展目录已复制。请在常用浏览器的扩展页加载，再刷新登录标签页。");
+        dialog->setHint("扩展目录已复制。请在常用浏览器的扩展页加载，再刷新登录标签页。");
     });
     qInfo().noquote() << "已请求浏览器单点登录";
     openLogin(showLoginBrowserImmediately ? LaunchMode::ShowWindow : LaunchMode::RestoreInBackground);

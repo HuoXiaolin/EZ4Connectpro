@@ -131,7 +131,7 @@ ProfileNetworkPlan MainWindowCoordinator::reserveNetwork(ProfileConnection *requ
     if (usesTun && advancedNetwork
         && requested->settings->value("ZJUConnect/TCPTunnelMode", false).toBool())
     {
-        plan.blockedReason = "TUN 模式与 TCP 隧道模式同时开启。请在高级设置关闭其中一项。";
+        plan.blockedReason = "使用 TUN 时，请在「编辑配置 → 高级」取消「禁用 L3 隧道」。";
         return plan;
     }
     if (usesTun && CoreExecutable::supportsIndependentTunnels())
@@ -160,13 +160,13 @@ ProfileNetworkPlan MainWindowCoordinator::reserveNetwork(ProfileConnection *requ
         }
         if (interceptsDns && runtime->interceptsDns)
         {
-            plan.blockedReason = "「" + name + "」已启用 DNS 劫持。请在当前配置关闭 DNS 劫持，或先断开该连接。";
+            plan.blockedReason = "「" + name + "」已接管 DNS。请在「编辑配置 → 访问方式」取消「接管 DNS 查询」，或先断开该线路。";
             return plan;
         }
         if (profile.socksPort == runtime->socksPort || profile.socksPort == runtime->httpPort
             || profile.httpPort == runtime->socksPort || profile.httpPort == runtime->httpPort)
         {
-            plan.blockedReason = "本地端口与「" + name + "」重叠。请在当前配置的高级设置中改用其他端口。";
+            plan.blockedReason = "本地端口与「" + name + "」重叠。请在「编辑配置 → 访问方式」改用其他端口。";
             return plan;
         }
     }
@@ -196,7 +196,7 @@ ProfileNetworkPlan MainWindowCoordinator::reserveNetwork(ProfileConnection *requ
         || !socksProbe.listen(bind, static_cast<quint16>(profile.socksPort))
         || !httpProbe.listen(bind, static_cast<quint16>(profile.httpPort)))
     {
-        plan.blockedReason = "请在高级设置中选择两个不同且空闲的 SOCKS5 和 HTTP 端口。";
+        plan.blockedReason = "请在「编辑配置 → 访问方式」选择两个不同且空闲的 SOCKS5 和 HTTP 端口。";
         return plan;
     }
     requested->routing = plan.routing;

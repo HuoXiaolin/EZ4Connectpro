@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QProcess>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
@@ -23,8 +24,11 @@ public:
     explicit TemporaryBrowserSsoSession(QObject *parent = nullptr);
     ~TemporaryBrowserSsoSession() override;
 
+    static QStringList availableBrowsers();
+    static QString browserName(const QString &program);
     void start(const QUrl &loginUrl, const QUrl &gateway, const QString &browser = {}, const QString &loginCache = {},
                bool keepForResources = false, LaunchMode mode = LaunchMode::RestoreInBackground);
+    void showLoginPage();
     void openResources(const QString &clientDataFile);
     void startResources(const QUrl &gateway, const QString &clientDataFile, const QString &browser = {});
     bool isActive() const { return active; }
@@ -36,6 +40,9 @@ signals:
     void failed(const QString &message);
     void restoringLogin();
     void interactionRequired();
+    void openingLoginPage();
+    void loginPageReady();
+    void loginPageSlow();
     void resourcesOpened();
 
 private:
@@ -45,9 +52,12 @@ private:
     void findChromiumEndpoint();
     void openEndpoint(const QString &host, int port, const QString &path);
     void findLoginPage();
+    void createPage();
+    void attachPage(const QString &target);
     void attachChromiumPage(const QString &target);
     void enableInterception();
     void navigate();
+    void loginDocumentLoaded(const QUrl &url);
     void restoreCookiesAndNavigate();
     void launchBrowser();
     void stopBrowser();
@@ -69,12 +79,15 @@ private:
     QTimer timeout;
     QTimer silentTimeout;
     QTimer saveTimeout;
+    QTimer loadNotice;
+    QUrl startPage;
     QUrl loginUrl;
     QUrl gateway;
     QByteArray browserOutput;
     QByteArray callback;
     QHash<int, Reply> replies;
     QString sessionId;
+    QSet<QString> startupBlanks;
     QString contextId;
     QString interceptId;
     QString browserProgram;
@@ -82,6 +95,9 @@ private:
     QString resourceDataFile;
     QJsonArray savedCookies;
     int nextCommand = 0;
+    int pageAttempts = 0;
+    bool navigating = false;
+    bool pageReady = false;
     bool gecko = false;
     bool active = false;
     bool silent = false;
